@@ -152,6 +152,19 @@
       b.setAttribute('aria-expanded', String(open));
     });
   }
+  // 가리킨 자리가 접힌 절 안에 있으면 그 절을 펼치고 보인다 — 업무 흐름도의 노드가 상세 기능 명세의 줄을 가리킨다 (스펙 0215)
+  function reveal() {
+    var id = decodeURIComponent(location.hash.slice(1));
+    var tgt = id && document.getElementById(id);
+    if (!tgt) return;
+    var closed = false;
+    for (var p = tgt.parentElement; p; p = p.parentElement) {
+      if (p.tagName === 'DETAILS' && !p.open) { p.open = true; closed = true; }
+    }
+    if (closed) tgt.scrollIntoView({ block: 'center', inline: 'nearest' });
+  }
+  window.addEventListener('hashchange', reveal);
+  reveal();
   // 인쇄하면 접힌 절을 모두 펼치고, 끝나면 사람이 열어 둔 상태로 되돌린다
   var reopened = [];
   window.addEventListener('beforeprint', function () {

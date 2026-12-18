@@ -186,6 +186,25 @@ def _md(lines, view, up):
     return _mark(_link_ids(_fold_tables(md_to_html(lines, heading_shift=0)), view, up))
 
 
+LIST_TAG_RX = re.compile(r"<(/?)(ol|ul|li)\b[^>]*>")
+# 업무 흐름도의 노드가 가리키는 자리 — 그림이 있는 기능은 상세 기능 명세의 이 두 절에 단다 (스펙 0215)
+FLOW_ANCHORS = {"기본 흐름": "flow-b", "예외 흐름": "flow-e"}
+
+
+def _anchor_items(html_text, anchor, numbers):
+    """바깥 목록의 항목에 차례로 `anchor-N` 자리를 단다 — 업무 흐름도의 노드가 이 줄을 가리킨다 (스펙 0215).
+    항목 안에 든 목록의 항목은 세지 않는다."""
+    nums, depth, out, pos = list(numbers), 0, [], 0
+    for m in LIST_TAG_RX.finditer(html_text):
+        closing, tag = m.group(1), m.group(2)
+        if tag != "li":
+            depth += -1 if closing else 1
+        elif not closing and depth == 1 and nums:
+            out.append(html_text[pos:m.start()] + '<li id="%s-%d">' % (anchor, nums.pop(0)))
+            pos = m.end()
+    return "".join(out) + html_text[pos:]
+
+
 def _fold_tables(html_text):
     def wrap(m):
         n = m.group(0).count("<tr>") - 1
@@ -1053,7 +1072,7 @@ def flow_diagrams(basic, exceptions, labels=None, detail=None):
         note += ". 예외가 많은 단계는 아래 단계별 그림에 있다"
     if loose:
         note += ". 단계를 가리키지 않는 예외 %d건은 아래 목록에 있다" % loose
-    figs = [(planning_flow.svg(main, "m", "업무 흐름도"), note + ". 노드를 누르면 아래 설명으로 간다")]
+    figs = [(planning_flow.svg(main, "m", "업무 흐름도"), note + ". 노드를 누르면 상세 기능 명세의 그 줄이 펼쳐진다")]
     layouts = [main]
     for at in sorted(moved):
         s = dict(next(x for x in drawn if x["n"] == at), gate=False, skip=None, label="%d단계 · %s" % (
@@ -1405,13 +1424,15 @@ def _fn_regions(view, doc, up):
         + _fails_html(doc, view, up))
     r["limits"] = comp_key_limits(view, doc, up)
     r["preview"] = comp_preview(view, doc, up)
-    beh = comp_steps(_items(basic), view, up, anchor="flow-b")
     exc_items = _items(exc)
     labels, detail = doc.get("flow_labels"), doc.get("flow_detail")
     flow = flow_diagrams(basic, exc, labels, detail) if doc.get("flow_drawn") else {"figs": []}
     figs = flow["figs"]
+    # 그림이 있으면 단계와 예외의 문장을 그림 아래에 다시 싣지 않는다. 문장은 상세 기능 명세의 기본 흐름·예외 흐름 한 곳에
+    # 있고, 그림의 노드를 누르면 그 줄이 펼쳐진다 (스펙 0215). 그림이 없는 단순한 흐름은 단계 목록과 예외 목록이 본문이다
+    beh = "" if figs else comp_steps(_items(basic), view, up, anchor="flow-b")
     if figs:
-        # 업무 흐름도를 먼저 두고, 긴 조건과 근거는 그림 밖의 단계 목록·예외 목록·규칙 목록에서 읽는다 (스펙 0108 · 0112 · 0130)
+        # 긴 조건과 근거는 그림 밖의 규칙 목록과 상세 기능 명세에서 읽는다 (스펙 0108 · 0112 · 0130 · 0215)
         body = "".join(comp_flow(s, note) for s, note in figs) + planning_flow.legend(flow["kinds"])
         if flow["rules"]:
             lis = "".join('<li>%s<a href="#%s">%s</a>%s</li>' % (
@@ -1419,8 +1440,8 @@ def _fn_regions(view, doc, up):
                 (' <span class="pl-kind">%s</span>' % h(cond)) if cond else "") for at, _, text, cond, a in flow["rules"])
             body += comp_callout("muted", "흐름에 넣지 않은 규칙 %d건 — 화면 표시와 다른 업무의 변화" % len(flow["rules"]),
                                  "<ul>%s</ul>" % lis)
-        beh = comp_fold("업무 흐름도", body, open_=True) + beh
-    if exc_items:
+        beh = comp_fold("업무 흐름도", body, open_=True)
+    if exc_items and not figs:
         # 예외는 붙는 단계 순으로 읽는다. 결과 종류를 글자로 보인다. 단계에 붙지 않는 예외는 끝에 둔다
         order = sorted(flow_exceptions(exc, labels, detail), key=lambda x: (x[2] is None, x[2] or 0, x[0]))
         lis = "".join('<li id="flow-e-%d">%s%s%s</li>' % (n, ('<span class="pl-step-ref">%d단계</span> ' % at) if at else "",
@@ -1435,8 +1456,10 @@ def _fn_regions(view, doc, up):
         rows = _table_rows(lines)
         n = len(rows) - 1 if rows else len(_items(lines))
         label = name + (" (%d)" % n if n > 0 else "")
-        spec.append(comp_fold(label, comp_empty("없음") if _is_none(lines) else _md(lines, view, up),
-                              anchor=sec_anchor(name)))
+        body = comp_empty("없음") if _is_none(lines) else _md(lines, view, up)
+        if figs and name in FLOW_ANCHORS and not _is_none(lines):
+            body = _anchor_items(body, FLOW_ANCHORS[name], [i for i, _ in _items(lines)])
+        spec.append(comp_fold(label, body, anchor=sec_anchor(name)))
     # 미결정 사항 절에 '없음' 과 함께 정해 둔 범위(받지 않는 값 등)를 적었으면 상세에 그대로 남긴다 — 빈 결정 영역을 만들지 않는다
     und = _sec(doc, "미결정 사항")
     # 원문은 줄이지 않고 그대로 싣는다 — '없음.' 뒤에 정해 둔 범위가 이어지는 절이 있다

@@ -199,7 +199,7 @@ details.pl-fold[open] > summary { border-bottom: 1px solid var(--line); }
   list-style: none; font-size: var(--pl-tiny); color: var(--pl-muted); }
 .fl-legend li { display: inline-flex; align-items: center; gap: var(--pl-s1); }
 .fl-key { display: inline-block; width: 18px; height: 12px; }
-.pl-step:target, li[id^="flow-e-"]:target { outline: 2px solid var(--pl-info); outline-offset: 2px; border-radius: var(--pl-s1); }
+.pl-step:target, li[id^="flow-b-"]:target, li[id^="flow-e-"]:target { outline: 2px solid var(--pl-info); outline-offset: 2px; border-radius: var(--pl-s1); }
 .pl-preview { min-height: 120px; display: grid; place-items: center; border: 2px dashed var(--line);
   border-radius: var(--pl-s2); background: var(--bg); }
 
