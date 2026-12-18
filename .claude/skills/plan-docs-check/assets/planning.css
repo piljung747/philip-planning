@@ -111,6 +111,7 @@ tr[id]:target { background: var(--pl-info-bg); }
 .pl-summary div { min-width: 0; }
 .pl-summary dt { font-size: var(--pl-tiny); color: var(--pl-muted); margin: 0 0 var(--pl-s1); }
 .pl-summary dd { margin: 0; overflow-wrap: anywhere; font-size: var(--pl-small); }
+.pl-summary dd p { margin: 0; }
 .pl-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--pl-s2); }
 .pl-stat { padding: var(--pl-s2) var(--pl-s3); border: 1px solid var(--line); border-radius: var(--pl-s2); background: var(--bg); }
 .pl-stat-v { margin: 0; font-size: var(--pl-stat); font-weight: 700; line-height: 1.2; }
@@ -141,6 +142,11 @@ tr[id]:target { background: var(--pl-info-bg); }
 .pl-callout--muted { border-color: var(--pl-muted); background: var(--pl-muted-bg); }
 .pl-why { font-size: var(--pl-tiny); color: var(--pl-muted); }
 .pl-lead { margin: 0 0 var(--pl-s3); font-size: var(--pl-h3); line-height: 1.5; }
+/* 큰 단계 — 흐름도 위에 업무 단계 이름을 차례로 보인다 (스펙 0216) */
+.pl-stages { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pl-s2) 1.6em; margin: 0 0 var(--pl-s3); padding: 0; list-style: none; }
+.pl-stages li { position: relative; padding: var(--pl-s1) var(--pl-s3); border-radius: var(--pl-s2); background: var(--pl-info-bg); font-weight: 600; font-size: var(--pl-small); }
+.pl-stages li + li::before { content: "→"; position: absolute; left: -1.25em; color: var(--pl-muted); font-weight: 400; }
+.pl-with { margin: var(--pl-s3) 0 0; font-size: var(--pl-small); color: var(--pl-muted); }
 /* 주요 제한 — 항목명과 제한을 나란히 두고, 두 줄이 넘어도 같은 항목으로 보이게 왼쪽을 맞춘다 (스펙 0110) */
 .pl-limit-groups { list-style: none; margin: 0; padding: 0; }
 .pl-limit-group + .pl-limit-group { margin-top: var(--pl-s3); }

@@ -47,8 +47,10 @@ TEMPLATES = {
     "DOCS": (("status", "승인 현황"), ("browse", "전체 문서")),
     # 목적 → 대표 화면·흐름 → 핵심 제한 → 지금 정할 것 → 상세·전체 규칙 → 근거와 문서 정보 순이다 (스펙 0107 §2.2 · 0111 §2.3)
     # 기능은 목적 → 주요 동작 → 제한 → 정할 것 → 상세 조건 → 관련 문서 차례다. 참조 정책의 규칙은 정책서에서 읽는다 (스펙 0139)
-    "FN": (("overview", "한눈에 보기"), ("preview", "화면 미리보기"), ("behavior", "동작 설명"), ("limits", "핵심 제한"),
-           ("undecided", "정해야 할 것"), ("spec", "상세 기능 명세"), ("related", "관련 문서")),
+    # 사람이 위에서 아래로 한 번 읽는 화면이다: 하는 일 → 진행 → 정해진 규칙 → 화면 → 남은 결정 → 자세히 보기(접힘).
+    # 근거 링크·문서 상태·완료 조건처럼 추적과 판정에 쓰는 것은 원본 Markdown 에 있고 여기 싣지 않는다 (스펙 0216 · ADR h0182)
+    "FN": (("overview", "한눈에 보기"), ("behavior", "어떻게 진행되나"), ("limits", "정해진 규칙"), ("preview", "화면"),
+           ("undecided", "아직 정하지 않은 것"), ("more", "자세히 보기")),
     # 요구사항은 무엇을 왜 → 출시 범위의 요구 → 남은 결정 → 요구 사이 충돌 → 정해진 값의 근거(확인 항목과 답) 차례다.
     # 다음 단계에 넘기는 내용·검증 경위·출처 경위는 원본에 있다 (스펙 0139)
     # 확인 항목과 답 전체는 본문이 아니라 결정 근거 페이지(RQE)다. 본문에는 결과·남은 결정과 그리로 가는 링크만 둔다 (스펙 0140)
@@ -85,9 +87,6 @@ TEMPLATES = {
             ("more", "상세 자료")),
 }
 UI_PROPOSAL = "[UI 제안]"
-# 상세 기능 명세에 접어 싣는 절 — 기능 정의서 양식의 규범 절 순서다
-FN_SPEC = ("사용자와 권한", "진입 조건", "기본 흐름", "예외 흐름", "입력 항목", "입력 검증 규칙", "처리 결과",
-           "출력 항목", "완료 조건")
 CORE = {"NFR": ("요구 항목",), "PRE": ("기술 실현성과 위험", "기존 기능 중복", "외부 시스템 의존")}
 SKIP = {"NFR": ("비기능 ID", "이름", "상태"), "PRE": ("사전 검토 ID", "권고", "개략 규모", "사람이 정할 것")}
 TR_EVIDENCE = ("검토 대상 지문", "검토한 저장소", "영향 범위")
@@ -365,9 +364,7 @@ def comp_preview(view, doc, up):
     """기능 정의서의 화면 미리보기 — 그 기능을 가리키는 화면 정의서의 와이어프레임. 없으면 왜 없는지 보인다 (스펙 0103 · 0114)."""
     scrs = [d for d in view["docs"] if d["kind"] == "SCR" and d["id"] in doc.get("screens", [])]
     if not scrs:
-        if doc.get("screen_none"):
-            return '<div class="pl-preview"><p class="pl-empty">화면이 필요 없는 기능이다: %s</p></div>' % h(doc["screen_none"])
-        return '<div class="pl-preview"><p class="pl-empty">이 기능의 화면 정의서가 아직 없다.</p></div>'
+        return ""    # 화면 정의서가 없으면 영역째 뺀다 — 없다는 안내는 검증 자료의 몫이다 (스펙 0216)
     return "".join(_scr_preview(view, s, up) for s in sorted(scrs, key=lambda s: s["id"]))
 
 
@@ -634,7 +631,7 @@ def comp_diagram(src, caption):
 
 
 # 내용이 없으면 영역째 빼는 영역 — 빈 제목을 읽고 지나가지 않게 한다 (스펙 0133)
-SKIP_EMPTY = {"SCR": ("problems", "open"), "MAP": ("tasks", "conditions"), "FN": ("undecided",),
+SKIP_EMPTY = {"SCR": ("problems", "open"), "MAP": ("tasks", "conditions"), "FN": ("preview", "undecided", "more"),
               "POL": ("core", "exceptions", "states"), "RQD": ("decide", "conflicts", "evidence"), "TR": ("decisions", "rest"),
               "INDEX": ("attention",), "SCRD": ("current", "links", "sim"), "REQ": ("questions", "undecided"),
               "PRE": ("basis", "risks", "decide", "scope", "related")}
@@ -1072,7 +1069,7 @@ def flow_diagrams(basic, exceptions, labels=None, detail=None):
         note += ". 예외가 많은 단계는 아래 단계별 그림에 있다"
     if loose:
         note += ". 단계를 가리키지 않는 예외 %d건은 아래 목록에 있다" % loose
-    figs = [(planning_flow.svg(main, "m", "업무 흐름도"), note + ". 노드를 누르면 상세 기능 명세의 그 줄이 펼쳐진다")]
+    figs = [(planning_flow.svg(main, "m", "업무 흐름도"), note + ". 노드를 누르면 자세히 보기의 그 줄이 펼쳐진다")]
     layouts = [main]
     for at in sorted(moved):
         s = dict(next(x for x in drawn if x["n"] == at), gate=False, skip=None, label="%d단계 · %s" % (
@@ -1185,8 +1182,10 @@ def policy_limits(pol):
 
 
 def _limit_li(item, text, ev):
-    return ('<li class="pl-limit"><span class="pl-limit-k">%s</span><span class="pl-limit-v">%s'
-            '<details class="pl-ev"><summary>근거</summary>%s</details></span></li>' % (h(item), _mark(h(text)), " · ".join(ev)))
+    """제한 한 줄. 근거가 없으면 근거 펼치기를 두지 않는다 — 기능 화면은 결과만 싣는다 (스펙 0216)."""
+    more = '<details class="pl-ev"><summary>근거</summary>%s</details>' % " · ".join(ev) if ev else ""
+    return ('<li class="pl-limit"><span class="pl-limit-k">%s</span><span class="pl-limit-v">%s%s</span></li>'
+            % (h(item), _mark(h(text)), more))
 
 
 def comp_limit_list(view, pol, up):
@@ -1371,24 +1370,6 @@ def policy_rows(pol):
     return out
 
 
-# 기능 정의서 안의 근거 위치 → 이 화면의 자리 (스펙 0111 §2.3)
-OWN_ANCHOR = {"기본": "r-behavior", "예외": "r-behavior", "검증": sec_anchor("입력 검증 규칙"),
-              "권한": sec_anchor("사용자와 권한"), "진입": sec_anchor("진입 조건"), "결과": sec_anchor("처리 결과"),
-              "입력": sec_anchor("입력 항목"), "완료": sec_anchor("완료 조건"), "출력": sec_anchor("출력 항목")}
-
-
-def _key_ev(view, doc, refs, qs, up):
-    ev = []
-    for pid, kind, n in refs:
-        if pid:
-            pol = _doc_of(view, pid)
-            href = (up + quote(pol["page"]) if pol else "") + "#" + limit_anchor(pol, kind, n)
-            ev.append('<a href="%s">%s %s %d</a>' % (h(href), h(pid), h(kind), n))
-        else:
-            ev.append('<a href="#%s">%s</a>' % (OWN_ANCHOR[kind], h("%s %d" % (kind, n) if n else kind)))
-    return ev + [_id_link(view, q, up) for q in qs]
-
-
 def comp_key_limits(view, doc, up):
     """핵심 제한 — 기능 정의서의 `핵심 제한` 행만 싣는다. 묶음이 있으면 묶음마다 목록이다. 절이 없으면 진입 조건과
     안내뿐이고, 참조 정책의 제한은 그 정책서에서 본다 (스펙 0111 §2.3 · 0139)."""
@@ -1402,12 +1383,31 @@ def comp_key_limits(view, doc, up):
         return head + '<p class="pl-empty">이 기능의 핵심 제한을 고르지 않았다.%s</p>' % more
     groups = {}
     for x in rows:
-        groups.setdefault(x["group"], []).append(_limit_li(x["item"], x["text"], _key_ev(view, doc, x["refs"], x["qs"], up)))
+        groups.setdefault(x["group"], []).append(_limit_li(x["item"], x["text"], ()))
     if list(groups) == [""]:
         return '<ul class="pl-limits">%s</ul>' % "".join(groups[""])
     return '<ul class="pl-limit-groups">%s</ul>' % "".join(
         '<li class="pl-limit-group"><p class="pl-limit-src">%s</p><ul class="pl-limits">%s</ul></li>' % (h(g or "그 밖의 제한"), "".join(lis))
         for g, lis in groups.items())
+
+
+def comp_stages(detail, basic):
+    """큰 단계 — 흐름 요약의 업무 단계 이름을 차례로 보인다. 둘 이상일 때만 싣는다 (스펙 0216)."""
+    names = []
+    for n, _ in _items(basic):
+        st = ((detail or {}).get("기본 %d" % n) or {}).get("stage", "")
+        if st and st not in names:
+            names.append(st)
+    if len(names) < 2:
+        return ""
+    return '<ol class="pl-stages">%s</ol>' % "".join("<li>%s</li>" % h(x) for x in names)
+
+
+# 자세히 보기에 접어 싣는 절 — 그림이 짧은 이름으로만 보이는 단계·예외의 문장과 입력이다 (스펙 0216)
+FN_MORE = (("기본 흐름", "단계별 설명"), ("예외 흐름", "예외 상황"), ("입력 항목", "입력 항목"), ("입력 검증 규칙", "입력 검증 규칙"))
+# 기능 화면에 내용이 실리는 원본 절. 나머지 규범 절(사용자와 권한의 표, 처리 결과, 출력 항목, 완료 조건)은 같은 내용을
+# 다시 적은 것이거나 추적·판정용이라 원본 Markdown 에서만 읽는다 (스펙 0216 · ADR h0182)
+FN_SHOWN = ("진입 조건", "핵심 제한") + tuple(n for n, _ in FN_MORE)
 
 
 def _fn_regions(view, doc, up):
@@ -1416,23 +1416,21 @@ def _fn_regions(view, doc, up):
     roles = _roles(doc)
     lead = ('<p class="pl-lead">%s</p>' % h(doc["description"]) if doc["description"]
             else comp_empty("기능 설명이 없다"))
-    r["overview"] = (lead + comp_summary([
-        ("사용자", ('<a href="#%s">%s</a>' % (sec_anchor("사용자와 권한"), h(", ".join(roles)))) if roles else ""),
-        ("핵심 흐름", '<a href="#r-behavior">기본 흐름 %d단계 · 예외 %d건</a>' % (len(_items(basic)), len(_items(exc)))),
-        ("출시 범위", comp_badge(doc.get("scope") or "")),
-        ("상태", comp_status(doc, view))])
-        + _fails_html(doc, view, up))
+    entry = _sec(doc, "진입 조건")
+    r["overview"] = lead + comp_summary([
+        ("누가", h(", ".join(roles)) if roles else ""),
+        ("언제", _md(entry, view, up) if entry and not _is_none(entry) else ""),
+        ("출시 범위", comp_badge(doc.get("scope") or ""))])
     r["limits"] = comp_key_limits(view, doc, up)
     r["preview"] = comp_preview(view, doc, up)
     exc_items = _items(exc)
     labels, detail = doc.get("flow_labels"), doc.get("flow_detail")
     flow = flow_diagrams(basic, exc, labels, detail) if doc.get("flow_drawn") else {"figs": []}
     figs = flow["figs"]
-    # 그림이 있으면 단계와 예외의 문장을 그림 아래에 다시 싣지 않는다. 문장은 상세 기능 명세의 기본 흐름·예외 흐름 한 곳에
-    # 있고, 그림의 노드를 누르면 그 줄이 펼쳐진다 (스펙 0215). 그림이 없는 단순한 흐름은 단계 목록과 예외 목록이 본문이다
+    # 그림이 있으면 단계와 예외의 문장을 그림 아래에 다시 싣지 않는다. 문장은 자세히 보기의 단계별 설명·예외 상황 한 곳에
+    # 있고, 그림의 노드를 누르면 그 줄이 펼쳐진다 (스펙 0215 · 0216). 그림이 없는 단순한 흐름은 단계 목록과 예외 목록이 본문이다
     beh = "" if figs else comp_steps(_items(basic), view, up, anchor="flow-b")
     if figs:
-        # 긴 조건과 근거는 그림 밖의 규칙 목록과 상세 기능 명세에서 읽는다 (스펙 0108 · 0112 · 0130 · 0215)
         body = "".join(comp_flow(s, note) for s, note in figs) + planning_flow.legend(flow["kinds"])
         if flow["rules"]:
             lis = "".join('<li>%s<a href="#%s">%s</a>%s</li>' % (
@@ -1440,7 +1438,7 @@ def _fn_regions(view, doc, up):
                 (' <span class="pl-kind">%s</span>' % h(cond)) if cond else "") for at, _, text, cond, a in flow["rules"])
             body += comp_callout("muted", "흐름에 넣지 않은 규칙 %d건 — 화면 표시와 다른 업무의 변화" % len(flow["rules"]),
                                  "<ul>%s</ul>" % lis)
-        beh = comp_fold("업무 흐름도", body, open_=True)
+        beh = comp_stages(detail, basic) + body
     if exc_items and not figs:
         # 예외는 붙는 단계 순으로 읽는다. 결과 종류를 글자로 보인다. 단계에 붙지 않는 예외는 끝에 둔다
         order = sorted(flow_exceptions(exc, labels, detail), key=lambda x: (x[2] is None, x[2] or 0, x[0]))
@@ -1450,41 +1448,31 @@ def _fn_regions(view, doc, up):
                       for n, l, at, kind, _, _ in order)
         beh += comp_callout("exception", "예외 흐름 %d건" % len(exc_items), "<ul>%s</ul>" % lis)
     r["behavior"] = beh
-    spec = []
-    for name in FN_SPEC:
+    more = []
+    for name, title in FN_MORE:
         lines = _sec(doc, name)
+        if not lines or _is_none(lines):
+            continue
+        if not figs and name in FLOW_ANCHORS and len([l for l in lines if l.strip()]) <= len(_items(lines)):
+            continue    # 그림이 없는 기능은 단계와 예외를 이미 본문에 실었다. 번호 항목 밖의 글이 있을 때만 원문을 접어 싣는다
         rows = _table_rows(lines)
         n = len(rows) - 1 if rows else len(_items(lines))
-        label = name + (" (%d)" % n if n > 0 else "")
-        body = comp_empty("없음") if _is_none(lines) else _md(lines, view, up)
-        if figs and name in FLOW_ANCHORS and not _is_none(lines):
+        body = _md(lines, view, up)
+        if figs and name in FLOW_ANCHORS:
             body = _anchor_items(body, FLOW_ANCHORS[name], [i for i, _ in _items(lines)])
-        spec.append(comp_fold(label, body, anchor=sec_anchor(name)))
-    # 미결정 사항 절에 '없음' 과 함께 정해 둔 범위(받지 않는 값 등)를 적었으면 상세에 그대로 남긴다 — 빈 결정 영역을 만들지 않는다
+        more.append(comp_fold(title + (" (%d)" % n if n > 0 else ""), body, anchor=sec_anchor(name)))
+    # 미결정 사항 절에 '없음' 과 함께 정해 둔 범위(받지 않는 값 등)를 적었으면 그대로 남긴다 — 원문은 줄이지 않는다
     und = _sec(doc, "미결정 사항")
-    # 원문은 줄이지 않고 그대로 싣는다 — '없음.' 뒤에 정해 둔 범위가 이어지는 절이 있다
     rest = [re.sub(r"^없음\.?\s*", "", l) for l in und if l.strip()]
     if not doc["marks"] and [l for l in rest if l.strip()]:
-        spec.append(comp_fold("미결정 사항 원문 — 정해 둔 범위", _md(und, view, up), open_=True))
-    r["spec"] = "".join(spec)
-    rel = ""
-    if doc["reqs"]:
-        rel += "<h3>관련 요구사항</h3>" + comp_links(view, doc["reqs"], up)
+        more.append(comp_fold("정해 둔 범위", _md(und, view, up)))
     if doc["policies"]:
-        rel += "<h3>참조 정책</h3>" + comp_links(view, doc["policies"], up)
-    if doc["reviews"]:
-        stale = {x for c, _, _, m in doc.get("handoff") or [] if c == "H7" and "바뀌었다" in m for x in re.findall(r"TR-\d{3}", m)}
-        rel += "<h3>기술 검토서</h3><ul class=\"pl-links\">%s</ul>" % "".join(
-            '<li>%s <span class="pl-name">%s</span> %s%s</li>' % (
-                _id_link(view, t, up), h(view.get("names", {}).get(t, "")), comp_badge(v),
-                ' <span class="pl-why">이 검토 뒤 기능이 바뀌어 다시 검토해야 한다</span>' if t in stale else "")
-            for t, v in doc["reviews"])
+        more.append('<p class="pl-with">함께 보는 정책: %s</p>' % comp_inline_links(view, doc["policies"], up))
     if doc["screens"]:
-        rel += "<h3>화면 정의서</h3>" + comp_links(view, doc["screens"], up)
-    r["related"] = rel
-    # 정해야 할 것이 있을 때만 영역을 둔다. 원본 절은 펼쳐 본다 (스펙 0111 §2.3 · 0139)
-    marks = comp_marks(doc["marks"], doc)
-    r["undecided"] = (marks + comp_fold("미결정 사항 원문", _md(und, view, up))) if marks else ""
+        more.append('<p class="pl-with">화면 정의서: %s</p>' % comp_inline_links(view, doc["screens"], up))
+    r["more"] = "".join(more)
+    # 정해야 할 것이 있을 때만 영역을 둔다 (스펙 0111 §2.3 · 0139)
+    r["undecided"] = comp_marks(doc["marks"], doc)
     return r, False
 
 
