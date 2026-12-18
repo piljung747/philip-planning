@@ -59,8 +59,10 @@ TEMPLATES = {
     "RQE": (("summary", "확인 항목 현황"), ("list", "확인 항목과 답")),
     "REQ": (("summary", "요구사항 요약"), ("content", "요구사항 내용"), ("criteria", "수용 기준"),
             ("related", "관련 기능"), ("questions", "확인 질문과 답변"), ("undecided", "미결정")),
-    "POL": (("overview", "한눈에 보기"), ("core", "핵심 수치"), ("rules", "규칙 본문"), ("exceptions", "예외"),
-            ("states", "상태 전이"), ("related", "관련 기능")),
+    # 기능 화면과 같은 차례다: 어디에 적용되나 → 정해진 규칙(주요 제한) → 상태가 바뀌는 흐름 → 남은 결정 → 자세히 보기(접힘).
+    # 규칙 전문·수치 기준·예외·상태 전이 표는 주요 제한이 줄여 보인 내용이라 접어 싣는다 (스펙 0217 · ADR h0182)
+    "POL": (("overview", "한눈에 보기"), ("limits", "정해진 규칙"), ("states", "상태가 바뀌는 흐름"),
+            ("undecided", "아직 정하지 않은 것"), ("more", "자세히 보기")),
     "NFR": (("summary", "요약"), ("core", "요구 항목"), ("rest", "그 밖의 절"), ("related", "관련 문서")),
     # 사전 검토는 지금 권고와 판단 → 남은 위험 → 그 판단의 전제 → 사람이 정하거나 준비할 것 → 검토 범위와 한계 차례다.
     # 위험과 외부 의존은 원본 절 차례 그대로라 원문의 '위 표' 같은 앞뒤 참조가 맞는다 (스펙 0140)
@@ -356,10 +358,6 @@ def sec_anchor(name):
     return "sec-" + re.sub(r"\s+", "-", name.strip())
 
 
-def _doc_of(view, did):
-    return next((x for x in view["docs"] if x["id"] == did), None)
-
-
 def comp_preview(view, doc, up):
     """기능 정의서의 화면 미리보기 — 그 기능을 가리키는 화면 정의서의 와이어프레임. 없으면 왜 없는지 보인다 (스펙 0103 · 0114)."""
     scrs = [d for d in view["docs"] if d["kind"] == "SCR" and d["id"] in doc.get("screens", [])]
@@ -632,7 +630,7 @@ def comp_diagram(src, caption):
 
 # 내용이 없으면 영역째 빼는 영역 — 빈 제목을 읽고 지나가지 않게 한다 (스펙 0133)
 SKIP_EMPTY = {"SCR": ("problems", "open"), "MAP": ("tasks", "conditions"), "FN": ("preview", "undecided", "more"),
-              "POL": ("core", "exceptions", "states"), "RQD": ("decide", "conflicts", "evidence"), "TR": ("decisions", "rest"),
+              "POL": ("states", "undecided", "more"), "RQD": ("decide", "conflicts", "evidence"), "TR": ("decisions", "rest"),
               "INDEX": ("attention",), "SCRD": ("current", "links", "sim"), "REQ": ("questions", "undecided"),
               "PRE": ("basis", "risks", "decide", "scope", "related")}
 
@@ -1139,8 +1137,6 @@ def _roles(doc):
     return [re.sub(r"[`*]", "", row[0]).strip() for row in rows[1:] if row and row[0].strip()]
 
 
-# 근거 위치 → 정책서 화면의 영역 (스펙 0110 §2.2)
-LIMIT_REGION = {"규칙": "rules", "예외": "exceptions", "수치": "core", "전이": "states"}
 EVIDENCE_PAREN_RX = re.compile(r"\(([^()]*)\)")
 Q_PART_RX = re.compile(r"^Q-\d{2,3}(?:\s*답변)?$")
 
@@ -1161,55 +1157,11 @@ def _split_evidence(value):
     return EVIDENCE_PAREN_RX.sub(keep, value).strip(), qs
 
 
-def policy_limits(pol):
-    """정책 하나의 주요 제한 [{item, text, refs, qs}].
-
-    `주요 제한` 절이 있으면 그 행이다. 없으면 수치 기준 표의 행마다 항목이다: 항목 칸이 이름, 값 칸이 제한이고, 값 칸
-    괄호 안의 확인 항목 ID 는 근거로 옮기며, 단위는 값이 숫자로 끝날 때만 붙인다. 문장을 줄이거나 합치지 않는다."""
-    if pol.get("limits"):
-        return [{"item": x["item"], "text": x["text"], "refs": [tuple(r) for r in x["refs"]], "qs": x["qs"]}
-                for x in pol["limits"]]
-    out = []
-    for i, row in enumerate(_table_rows(_sec(pol, "수치 기준"))[1:], 1):
-        cells = [c.replace("`", "").replace("**", "").strip() for c in row] + ["", "", ""]
-        if not cells[0] and not cells[1]:
-            continue
-        text, qs = _split_evidence(cells[1])
-        if cells[2] and re.search(r"\d$", text):
-            text += cells[2]
-        out.append({"item": cells[0], "text": text, "refs": [("수치", i)], "qs": qs})
-    return out
-
-
 def _limit_li(item, text, ev):
     """제한 한 줄. 근거가 없으면 근거 펼치기를 두지 않는다 — 기능 화면은 결과만 싣는다 (스펙 0216)."""
     more = '<details class="pl-ev"><summary>근거</summary>%s</details>' % " · ".join(ev) if ev else ""
     return ('<li class="pl-limit"><span class="pl-limit-k">%s</span><span class="pl-limit-v">%s%s</span></li>'
             % (h(item), _mark(h(text)), more))
-
-
-def comp_limit_list(view, pol, up):
-    """정책 하나의 주요 제한 목록 — 항목마다 <li>, 근거는 항목 끝의 펼쳐 보기다 (스펙 0110 §2.2)."""
-    page = up + quote(pol["page"])
-    items = []
-    for x in policy_limits(pol):
-        ev = ['<a href="%s#%s">%s %d</a>' % (h(page), limit_anchor(pol, k, n), h(k), n) for k, n in x["refs"]]
-        ev += [_id_link(view, q, up) for q in x["qs"]]
-        items.append(_limit_li(x["item"], x["text"], ev))
-    return '<ul class="pl-limits">%s</ul>' % "".join(items) if items else ""
-
-
-def limit_anchor(pol, kind, n):
-    """정책서 근거 위치(`규칙 2`·`수치 3`)가 화면에서 놓인 자리표. 규칙은 그 항목이다. 숫자가 없는 수치 기준 행은 같은 말을 하는
-    규칙이 있으면 그 규칙, 없으면 규칙 본문의 행동 기준이다 (스펙 0139 · 0140)."""
-    if pol and kind == "규칙" and n in rule_numbers(pol):
-        return "rule-%d" % n
-    if kind == "수치" and pol:
-        row = next((x for x in policy_rows(pol) if x["n"] == n), None)
-        if row and not row["numeric"]:
-            hit = [m for m in row["rules"] if m in rule_numbers(pol)]
-            return "rule-%d" % hit[0] if row["covered"] and hit else "r-rules"
-    return "r-" + LIMIT_REGION[kind]
 
 
 # 정책서의 규칙은 규칙 본문 한 자리에서 자세히 읽는다. 주요 제한·핵심 수치·행동 기준은 같은 규칙을 다시 풀어 쓰지 않고 그 규칙으로
@@ -1268,10 +1220,6 @@ def _rules_raw(pol):
         return raw, []
     it = iter(nums)
     return re.sub(r"<li>", lambda m: '<li id="rule-%d">' % next(it), raw), nums
-
-
-def rule_numbers(pol):
-    return _rules_raw(pol)[1]
 
 
 def _declared_rules(pol, n):
@@ -1480,22 +1428,34 @@ def _pol_regions(view, doc, up):
     r = {}
     names = view.get("names", {})
     who = ", ".join('%s %s' % (_id_link(view, f, up), h(names.get(f, ""))) for f in doc["referrers"])
-    rules, exc = _items(_sec(doc, "규칙 본문")), _sec(doc, "예외")
     r["overview"] = comp_summary([
         ("적용 대상 기능", who, "referrers"),
-        ("출시 범위", comp_badge(doc.get("scope") or ""))]) + _fails_html(doc, view, up) + comp_marks(doc["marks"], doc) \
-        + comp_limit_index(view, doc, up)
+        ("출시 범위", comp_badge(doc.get("scope") or ""))])
     numeric, actions = policy_values(doc, view, up)
-    r["core"] = numeric
     raw, _ = _rules_raw(doc)
-    r["rules"] = actions + (_mark(_link_ids(_fold_tables(raw), view, up)) if raw else "")
+    rules = _mark(_link_ids(_fold_tables(raw), view, up)) if raw else ""
     exc = [strip_dated(l) for l in _sec(doc, "예외")]
-    r["exceptions"] = "" if _is_none(exc) else _md(exc, view, up)
+    exc_html = "" if _is_none(exc) else _md(exc, view, up)
     states = _sec(doc, "상태 전이")
     src = state_mermaid(states)
-    r["states"] = ((comp_diagram(src, "상태 전이 표 — 상자는 상태, 화살표 글자는 사건") if src else "")
-                   + ("" if _is_none(states) else _md(states, view, up)))
-    r["related"] = comp_links(view, doc["referrers"], up)
+    # 주요 제한이 있으면 그것이 사람이 읽는 규칙이고 규칙 전문은 접는다. 없으면 규칙 본문이 그대로 본문이다 (스펙 0217)
+    limits = doc.get("limits") or []
+    if limits:
+        r["limits"] = '<ul class="pl-limits">%s</ul>' % "".join(_limit_li(x["item"], x["text"], ()) for x in limits)
+    else:
+        r["limits"] = actions + rules
+    r["states"] = comp_diagram(src, "상자는 상태, 화살표 글자는 사건") if src else ""
+    r["undecided"] = comp_marks(doc["marks"], doc)
+    more = []
+    if numeric:
+        more.append(comp_fold("수치 기준", numeric, anchor="r-core"))
+    if limits and (actions or rules):
+        more.append(comp_fold("규칙 전문", actions + rules, anchor="r-rules"))
+    if exc_html:
+        more.append(comp_fold("예외", exc_html, anchor="r-exceptions"))
+    if not _is_none(states):
+        more.append(comp_fold("상태 전이 표", _md(states, view, up)))
+    r["more"] = "".join(more)
     return r, bool(src)
 
 
@@ -1507,33 +1467,13 @@ def policy_values(doc, view, up):
     rows = policy_rows(doc)
     if _is_none(lines) or not rows:
         return ("" if _is_none(lines) else _md(lines, view, up)), ""
-    ids = rule_numbers(doc)
-    more = lambda x: (" · ".join('<a href="#rule-%d">규칙 %d</a>' % (m, m) for m in x["rules"] if m in ids)
-                      or " · ".join(_id_link(view, q, up) for q in x["qs"]) or "-")
     fmt = lambda t: _mark(_link_ids(md_inline(t), view, up))
     num = [x for x in rows if x["numeric"]]
     act = [x for x in rows if not x["numeric"] and not x["covered"]]
     prose = [l for l in lines if l.strip() and not l.strip().startswith("|")]
-    table = comp_table(["항목", "기준", "자세히"], [[fmt(x["item"]), fmt(x["text"]), more(x)] for x in num]) if num else ""
+    table = comp_table(["항목", "기준"], [[fmt(x["item"]), fmt(x["text"])] for x in num]) if num else ""
     acts = ("<h3>행동 기준</h3><ul>%s</ul>" % "".join("<li><b>%s</b>: %s</li>" % (fmt(x["item"]), fmt(x["text"])) for x in act)) if act else ""
     return table + (_md(prose, view, up) if prose else ""), acts
-
-
-def comp_limit_index(view, pol, up):
-    """정책서 머리의 주요 제한 — 규칙·수치를 근거로 든 행은 항목 이름만 그 자리로 잇는다(같은 규칙을 다시 풀어 쓰지 않는다). 근거가
-    이 정책서 안에 없는 행만 글을 그대로 싣는다 (스펙 0140)."""
-    links, solo = [], []
-    for x in pol.get("limits") or []:
-        own = [tuple(r) for r in x["refs"] if r[0] in LIMIT_REGION]
-        if own:
-            k, n = next(((k, n) for k, n in own if k == "규칙"), own[0])
-            links.append('<a href="#%s">%s</a>' % (limit_anchor(pol, k, n), h(x["item"])))
-        else:
-            solo.append(_limit_li(x["item"], x["text"], [_id_link(view, q, up) for q in x["qs"]]))
-    if not links and not solo:
-        return ""
-    return ("<h3>주요 제한</h3>" + ('<p class="pl-limit-index">%s</p>' % " · ".join(links) if links else "")
-            + ('<ul class="pl-limits">%s</ul>' % "".join(solo) if solo else ""))
 
 
 def _tr_regions(view, doc, up):
