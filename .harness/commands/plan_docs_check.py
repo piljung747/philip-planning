@@ -256,6 +256,9 @@ SCR_ID_RX = re.compile(r"^SCR-\d{3}$")
 MAP_ID_RX = re.compile(r"^MAP-\d{3}$")
 MAP_SECTIONS = ["화면 구조 ID", "이름", "상태", "메뉴 구조", "화면 흐름", "작업별 이동", "조건에 따른 이동", "나누는 기준", "공통 요소"]
 MAP_HEADER = ["ID", "상태"]
+# 화면 구조 문서 머리표의 선택 칸 — 서비스가 대상으로 삼는 기기다. 없으면 첫 값이다 (스펙 0214 · ADR h0181)
+MAP_DEVICE_KEY = "대상 기기"
+MAP_DEVICES = ("PC와 모바일", "모바일")
 MAP_TABLES = {"메뉴 구조": (["역할", "메뉴", "화면", "주요 작업"],),
               "화면 흐름": (["시작 화면", "작업", "다음 화면", "출처"], ["시작 화면", "작업", "조건", "다음 화면", "넘기는 값", "출처"],
                         ["이동 ID", "시작 화면", "작업", "조건", "다음 화면", "넘기는 값", "출처"])}
@@ -1694,6 +1697,11 @@ class Judge:
                             self._q_ans.setdefault(c[0], c[3].strip())
         return self._q_ans
 
+    def mobile_only(self):
+        """화면 구조 문서가 대상 기기를 `모바일` 로 선언했는가. 선언이 없거나 문서가 폐기면 PC 와 모바일이다 (스펙 0214)."""
+        return any(d.kind == "MAP" and d.state != "폐기" and _ws((d.header or {}).get(MAP_DEVICE_KEY, "")) == MAP_DEVICES[1]
+                   for d in self.docs)
+
     def size_requirements(self):
         """비기능 요구서의 화면 폭 요구 [(문서 ID, 행 번호, 행 글자)]. 값을 공통 규칙에 고정하지 않고 요구에서 읽는다."""
         out = []
@@ -1922,9 +1930,12 @@ class Judge:
         for msg in lay["errors"]:
             self.fail("D12", d.id, d.rel, "`## 화면 배치` — %s" % msg)
         have = {(v["state"], v["device"]) for v in lay["variants"]}
-        if ("기본", "PC") not in have:
+        if self.mobile_only():
+            if ("기본", "모바일") not in have:
+                self.fail("D12", d.id, d.rel, "`## 화면 배치` 에 `### 기본 · 모바일` 이 없다 — 화면 구조 문서의 대상 기기가 `모바일` 이다")
+        elif ("기본", "PC") not in have:
             self.fail("D12", d.id, d.rel, "`## 화면 배치` 에 `### 기본 · PC` 가 없다 — 정상 상태의 PC 화면이 먼저다")
-        if self.size_requirements() and ("기본", "모바일") not in have:
+        if not self.mobile_only() and self.size_requirements() and ("기본", "모바일") not in have:
             self.note("화면", d.id, d.rel, "화면 폭 요구가 있는데 `### 기본 · 모바일` 이 없다 — PC 를 줄인 것으로 모바일을 대신하지 않는다")
         rows = [dict(zip(d.table("화면 상태")[0], r)) for r in (d.table("화면 상태") or [])[1:]]
         states = {r.get("상태") for r in rows}
@@ -2192,6 +2203,10 @@ class Judge:
 
     def _check_map(self, d):
         """화면 구조 — 메뉴 구조·화면 흐름의 표 머리와 화면 ID 실존. 정의 전 화면은 주의 (스펙 0123 §2.1)."""
+        device = (d.header or {}).get(MAP_DEVICE_KEY)
+        if device is not None and _ws(device) not in MAP_DEVICES:
+            self.fail("D12", d.id, d.rel, "머리표 `%s` 의 값(%s)이 %s 중 하나가 아니다"
+                      % (MAP_DEVICE_KEY, _ws(device), "·".join("`%s`" % v for v in MAP_DEVICES)))
         for sec, alts in MAP_TABLES.items():
             rows = d.table(sec)
             if not rows or _is_none(d.by.get(sec, [])):
