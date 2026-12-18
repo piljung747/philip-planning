@@ -1,8 +1,8 @@
 # harness-manifest v1 — install.sh 가 기록·판독한다. 손으로 고치지 않는다.
-# rev=1d1c042e stack=planning date=2026-12-18
+# rev=76219718 stack=planning date=2026-12-18
 87af3baee230d4b1f40d6659cfd1889c70834f71  .claude/agents/feasibility-reviewer.md
 58914c879e76d98b25f8ea389e31fd2cc15cd4a4  .claude/agents/requirements-analyst.md
-2718887133395b98419432b23dda357f0c6c088d  .claude/agents/service-planner.md
+bf17682f01cb3a4b70971c7dea81d2eedb024224  .claude/agents/service-planner.md
 fecf36a73f5c08b87031fff37682910100678d64  .claude/commands/graph-check.md
 ed002d2c2761db91688f6a8b5b3a46127877156a  .claude/commands/harness-report.md
 0be98ba4966e9de29877e13e7fbce33880ff3f0a  .claude/commands/harness-update.md
