@@ -1,0 +1,5 @@
+_workspace/
+_workspace_prev/
+settings.local.json
+.project.md.bak
+__pycache__/

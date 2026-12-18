@@ -1,0 +1,39 @@
+rules:
+- id: spring-permitall-any-request
+  languages: [java]
+  severity: ERROR
+  message: 모든 요청을 인증 없이 연다. 공개 경로는 정확한 경로만 연다
+  pattern-either:
+  - pattern: $H.anyRequest().permitAll()
+  - pattern: $H.requestMatchers("/**").permitAll()
+  - pattern: $H.antMatchers("/**").permitAll()
+  metadata:
+    stack: spring
+    cwe: CWE-862
+    owasp: A01:2021-Broken Access Control
+    asvs: V4.1.3
+    blocking: true
+    basis: claude_docs/conventions/security.md#인증·인가 — 규칙은 여기 있지 않다
+    fix: 공개 경로는 게이트웨이 public-paths 에 정확한 경로만 두고 나머지는 authenticated() 로 둔다
+- id: spring-preauthorize-permit-all
+  languages: [java]
+  severity: WARNING
+  message: '@PreAuthorize 식이 항상 참이라 인가를 하지 않는다'
+  pattern-either:
+  - pattern: |
+      @PreAuthorize("permitAll()")
+      $R $M(...) { ... }
+  - pattern: |
+      @PreAuthorize("permitAll")
+      $R $M(...) { ... }
+  - pattern: |
+      @PreAuthorize("true")
+      $R $M(...) { ... }
+  metadata:
+    stack: spring
+    cwe: CWE-862
+    owasp: A01:2021-Broken Access Control
+    asvs: V4.1.3
+    blocking: false
+    basis: claude_docs/conventions/security.md#인증·인가 — 규칙은 여기 있지 않다
+    fix: 공개가 의도라면 어노테이션을 지우고 공개 경로로 등록한다

@@ -1,0 +1,41 @@
+rules:
+- id: next-route-handler-without-auth
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: Route Handler 가 쿠키·헤더·세션을 확인하지 않는다. 누구나 호출할 수 있다
+  patterns:
+  - pattern-either:
+    - pattern: |
+        export async function $M(...) { ... }
+    - pattern: |
+        export function $M(...) { ... }
+  - metavariable-regex:
+      metavariable: $M
+      regex: ^(GET|POST|PUT|PATCH|DELETE)$
+  - pattern-not: |
+      export async function $M(...) { ... <... cookies() ...>; ... }
+  - pattern-not: |
+      export async function $M(...) { ... <... headers() ...>; ... }
+  - pattern-not: |
+      export async function $M(...) { ... <... $X.cookies.get(...) ...>; ... }
+  - pattern-not: |
+      export async function $M(...) { ... <... $X.headers.get(...) ...>; ... }
+  - pattern-not: |
+      export async function $M(...) { ... <... auth(...) ...>; ... }
+  - pattern-not: |
+      export async function $M(...) { ... <... getServerSession(...) ...>; ... }
+  - pattern-not: |
+      export async function $M(...) { ... <... getSession(...) ...>; ... }
+  - pattern-not: |
+      export async function $M(...) { ... <... requireSession(...) ...>; ... }
+  - pattern-not: |
+      export async function $M(...) { ... <... requireAuth(...) ...>; ... }
+  - focus-metavariable: $M
+  metadata:
+    stack: nextjs
+    cwe: CWE-306
+    owasp: A01:2021-Broken Access Control
+    asvs: V4.1.1
+    blocking: false
+    basis: claude_docs/conventions/security.md#Next.js 서버·클라이언트 데이터 경계
+    fix: Route Handler 는 이 골격에서 금지다(ADR 0043). 허용한 프로젝트라면 핸들러마다 세션을 확인한다

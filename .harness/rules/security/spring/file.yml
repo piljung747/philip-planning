@@ -1,0 +1,63 @@
+rules:
+- id: spring-upload-original-filename-path
+  languages: [java]
+  severity: ERROR
+  message: 업로드 원본 파일명으로 저장 경로를 만든다. 파일명의 ../ 가 저장 위치를 벗어난다
+  mode: taint
+  pattern-sources:
+  - pattern: $F.getOriginalFilename()
+  pattern-sanitizers:
+  - pattern: FilenameUtils.getName(...)
+  - pattern: StringUtils.getFilename(...)
+  - pattern: $P.getFileName()
+  pattern-sinks:
+  - pattern: Paths.get(...)
+  - pattern: Path.of(...)
+  - pattern: new File(...)
+  - pattern: new FileOutputStream(...)
+  - pattern: $ROOT.resolve(...)
+  metadata:
+    stack: spring
+    cwe: CWE-22
+    owasp: A01:2021-Broken Access Control
+    asvs: V12.3.1
+    blocking: true
+    basis: claude_docs/conventions/security.md#파일 업로드·다운로드
+    fix: 저장 이름은 서버가 만들고(UUID 등) 원본 파일명은 DB 에만 남긴다
+- id: spring-download-path-unchecked
+  languages: [java]
+  severity: ERROR
+  message: 요청 값으로 파일 경로를 만들고 저장 루트 안인지 확인하지 않는다
+  mode: taint
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: |
+          $R $M(..., @$A $T $P, ...) { ... }
+      - pattern-inside: |
+          $R $M(..., @$A(...) $T $P, ...) { ... }
+    - metavariable-regex:
+        metavariable: $A
+        regex: ^(RequestParam|PathVariable|RequestHeader)$
+    - pattern: $P
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern: Paths.get(...)
+      - pattern: Path.of(...)
+      - pattern: new File(...)
+      - pattern: new FileSystemResource(...)
+      - pattern: new FileInputStream(...)
+      - pattern: $ROOT.resolve(...)
+    - pattern-not-inside: |
+        $R $M(...) { ... if (<... $X.startsWith(...) ...>) { ... } ... }
+    - pattern-not-inside: |
+        $R $M(...) { ... if (<... $X.startsWith(...) ...>) $S; ... }
+  metadata:
+    stack: spring
+    cwe: CWE-22
+    owasp: A01:2021-Broken Access Control
+    asvs: V12.3.1
+    blocking: true
+    basis: claude_docs/conventions/security.md#파일 업로드·다운로드
+    fix: Path.normalize() 결과가 저장 루트로 시작하는지 확인하고, 아니면 거부한다

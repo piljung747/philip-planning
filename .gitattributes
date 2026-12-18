@@ -1,0 +1,21 @@
+# 줄 끝 정규화는 사용자의 core.autocrlf 설정에 맡기지 않는다.
+# eol=lf 까지 고정하는 이유: text=auto 만으로는 autocrlf=true 머신에서 md·yml 이
+# CRLF 로 체크아웃되고, install.sh 가 그대로 복사해 **설치 시점에 따라 배포 산출물의
+# 줄끝이 갈린다** — 드리프트 감지가 줄끝만 다른 문서 22건을 "로컬 수정"으로 오인한
+# 실측(acme 갱신, 2026-08-16)이 근거다. 배포는 바이트 단위로 결정적이어야 한다.
+* text=auto eol=lf
+
+# 설치 스크립트는 Git Bash(Windows) / POSIX 셸에서 실행된다.
+# CRLF로 체크아웃되면 `$'\r': command not found` 로 깨지고,
+# install.sh 가 cp -p 로 그대로 복사하므로 대상 프로젝트까지 오염된다.
+*.sh text eol=lf
+# Python Harness Engine 런처 — 같은 이유로 LF 고정 (확장자가 없어 *.sh 에 안 걸린다)
+harness text eol=lf
+# Windows 배치는 반대로 CRLF 가 필요하다 (LF 배치는 괄호 블록 파싱이 깨진다)
+*.cmd text eol=crlf
+
+# 공통 lib 번들 — 변환 대상 아님
+*.jar binary
+
+# 버전 고정 번들(약 3.5MB 한 줄 파일) — diff 를 보지 않는다 (ADR 0081)
+.claude/skills/dev-docs/assets/mermaid.min.js -diff linguist-vendored

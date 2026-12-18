@@ -1,0 +1,30 @@
+rules:
+- id: next-server-object-to-client-props
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: 서버에서 읽은 객체를 통째로 컴포넌트 props 로 넘긴다. Client Component 라면 화면에 안 보이는 필드도 브라우저로 간다
+  patterns:
+  - pattern-not-inside: |
+      'use client';
+      ...
+  - pattern-either:
+    - pattern-inside: |
+        const $X = await $F(...);
+        ...
+    - pattern-inside: |
+        const $X = await $O.$F(...);
+        ...
+  - pattern-either:
+    - pattern: <$C {...$X} />
+    - pattern: <$C {...$X}>...</$C>
+  - metavariable-regex:
+      metavariable: $C
+      regex: ^[A-Z]
+  metadata:
+    stack: nextjs
+    cwe: CWE-200
+    owasp: A01:2021-Broken Access Control
+    asvs: V8.3.1
+    blocking: false
+    basis: claude_docs/conventions/security.md#Next.js 서버·클라이언트 데이터 경계
+    fix: 화면이 쓰는 필드만 골라 넘긴다. 받는 쪽이 Server Component 라면 판정 대장에서 오탐으로 확정한다

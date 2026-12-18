@@ -1,0 +1,55 @@
+rules:
+- id: spring-exception-detail-in-response
+  languages: [java]
+  severity: WARNING
+  message: 예외 메시지나 스택 트레이스를 응답에 싣는다. 내부 경로·SQL·프레임워크 메시지가 샌다
+  patterns:
+  - pattern-inside: |
+      @ExceptionHandler(...)
+      $R $M(..., $ET $E, ...) { ... }
+  - pattern-not-inside: |
+      $R $M(..., BizException $E, ...) { ... }
+  - pattern-either:
+    - pattern: return <... $E.getMessage() ...>;
+    - pattern: return <... $E.getLocalizedMessage() ...>;
+    - pattern: return <... $E.toString() ...>;
+    - pattern: return <... ExceptionUtils.getStackTrace($E) ...>;
+    - pattern: return <... $E.getStackTrace() ...>;
+  metadata:
+    stack: spring
+    cwe: CWE-209
+    owasp: A04:2021-Insecure Design
+    asvs: V7.4.1
+    blocking: false
+    basis: claude_docs/conventions/security.md#로그·응답에 담지 않는 것
+    fix: BizException 의 에러 코드 메시지만 응답에 싣고, 원인은 서버 로그에만 남긴다
+- id: spring-log-credential
+  languages: [java]
+  severity: ERROR
+  message: 비밀번호·토큰·OTP 를 로그에 남긴다
+  patterns:
+  - pattern-either:
+    - patterns:
+      - pattern: $LOG.$LV(..., $X, ...)
+      - metavariable-regex:
+          metavariable: $X
+          regex: (?i)^(password|passwd|pwd|rawPassword|newPassword|accessToken|refreshToken|token|jwt|secret|clientSecret|apiKey|otp|otpCode|authorization)$
+    - patterns:
+      - pattern: $LOG.$LV(..., $O.$GET(), ...)
+      - metavariable-regex:
+          metavariable: $GET
+          regex: (?i)^(get)?(password|passwd|rawPassword|newPassword|accessToken|refreshToken|token|jwt|secret|clientSecret|apiKey|otp|otpCode|authorization)$
+  - metavariable-regex:
+      metavariable: $LOG
+      regex: ^(log|logger|LOG|LOGGER|Log|Logger)$
+  - metavariable-regex:
+      metavariable: $LV
+      regex: ^(trace|debug|info|warn|error)$
+  metadata:
+    stack: spring
+    cwe: CWE-532
+    owasp: A09:2021-Security Logging and Monitoring Failures
+    asvs: V7.1.1
+    blocking: true
+    basis: claude_docs/conventions/security.md#로그·응답에 담지 않는 것
+    fix: 값을 빼고 식별자(회원 ID 등)만 남긴다. 금지 목록은 conventions/logging.md 가 정한다

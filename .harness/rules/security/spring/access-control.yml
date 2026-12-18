@@ -1,0 +1,26 @@
+rules:
+- id: spring-gateway-admin-route-without-role
+  languages: [yaml]
+  severity: ERROR
+  message: 관리자 경로 게이트웨이 라우트에 역할 요구가 없다. 로그인한 누구나 관리자 API 를 부른다
+  patterns:
+  - pattern-inside: |
+      routes: [...]
+  - pattern: |
+      id: $ID
+      ...
+  - pattern: |
+      predicates: [..., "=~/^Path=.*\/(admin|backoffice|cms)(\/|,|$)/", ...]
+      ...
+  - pattern-not: |
+      filters: [..., "=~/^JwtAuthorization=/", ...]
+      ...
+  - focus-metavariable: $ID
+  metadata:
+    stack: spring
+    cwe: CWE-862
+    owasp: A01:2021-Broken Access Control
+    asvs: V4.1.1
+    blocking: true
+    basis: claude_docs/playbooks/add-auth-feature.md#B. 라우트에 역할 요구 (인가)
+    fix: 라우트 filters 에 JwtAuthorization=ADMIN 처럼 요구 역할을 둔다

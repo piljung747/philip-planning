@@ -1,0 +1,54 @@
+# 커맨드별 파일 변경 정책 (core/mutation.py 가 읽는다. 프로젝트 오버라이드 가능)
+#
+#   shared:      어느 커맨드든 수정되면 머지 충돌 위험 HIGH 로 표시할 저장소 공통 파일
+#   {커맨드}:
+#     allow:       허용 범위. {module} 은 대상 모듈의 루트 상대 경로로 치환된다
+#     conditional: 조건부 허용 — 정상이지만 결과에 눈에 띄게 표시한다 (등록 지점 등)
+#   목록에 없는 변경은 violation 으로 표시된다. **차단하지 않는다** — 표시가 기본이다.
+
+shared:
+  - settings.gradle
+  - settings.gradle.kts
+  - build.gradle
+  - build.gradle.kts
+  - gradle.properties
+  - gradle/libs.versions.toml
+  - build-logic/**
+  - buildSrc/**
+  - common/**
+  - internal-client/**
+  - external-client/**
+  - libs/**
+  - .github/**
+  - Dockerfile
+  - docker-compose.yml
+  - db/migration/**
+
+generic:
+  allow:
+    - "{module}/**"
+  conditional:
+    - claude_docs/**
+    - docs/ddl/**        # dev 이상 DB 에 사람이 적용하는 DDL·DML (playbooks/manage-db-schema.md)
+
+new-api:
+  allow:
+    - "{module}/**"
+  conditional:
+    - common/**          # 에러코드 상수 등록
+    - claude_docs/**     # glossary·인벤토리 등록
+    - docs/ddl/**        # 새 테이블 DDL (playbooks/manage-db-schema.md)
+
+new-service:
+  allow:
+    - "{module}/**"      # 새 모듈 디렉토리
+    - settings.gradle    # include 등록 (허용이지만 shared 라 위험은 함께 표시된다)
+    - settings.gradle.kts
+  conditional:
+    - common/**          # 에러코드 대역
+    - claude_docs/**     # project.md §5
+    - apps/api-gateway/**  # 라우트 등록
+
+review:                  # 리뷰는 원칙적으로 코드를 바꾸지 않는다 — 문서 반영 외 변경은 전부 표시된다
+  conditional:
+    - claude_docs/**     # 감사 산출물·문서 반영

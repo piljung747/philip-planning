@@ -1,0 +1,53 @@
+rules:
+- id: next-href-user-value
+  languages: [javascript, typescript]
+  severity: ERROR
+  message: 요청 값이 href·src 에 그대로 들어간다. javascript· data 스킴으로 스크립트가 실행될 수 있다
+  mode: taint
+  pattern-sources:
+  - pattern: searchParams.get(...)
+  - pattern: searchParams.getAll(...)
+  - patterns:
+    - pattern: searchParams.$K
+    - metavariable-regex:
+        metavariable: $K
+        regex: ^(?!(get|getAll|has|toString|entries|keys|values|forEach|size)$)
+  - pattern: (await searchParams).$K
+  - pattern: await searchParams
+  - pattern: $U.searchParams.get(...)
+  - pattern: useSearchParams().get(...)
+  - patterns:
+    - pattern-inside: |
+        const $SP = useSearchParams();
+        ...
+    - pattern: $SP.get(...)
+  - pattern: $ROUTER.query.$K
+  pattern-sanitizers:
+  - patterns:
+    - pattern: $F(...)
+    - metavariable-regex:
+        metavariable: $F
+        regex: (?i).*(safe|saniti[sz]e|valid|internal|relative|allow|same_?origin).*
+  - patterns:
+    - pattern-either:
+      - pattern: $F("=~/^\//", ...)
+      - pattern: $F(ROUTES.$X, ...)
+      - pattern: $F(pathname, ...)
+      - pattern: $F(ROUTES.$X(...), ...)
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern: <$EL href={$V} />
+      - pattern: <$EL href={$V}>...</$EL>
+      - pattern: <$EL src={$V} />
+      - pattern: <$EL src={$V}>...</$EL>
+    - focus-metavariable: $V
+    - pattern-not-regex: '`(/|\$\{(pathname|basePath|ROUTES\.|[A-Z][A-Z0-9_]*[}.]))[^`]*`'
+  metadata:
+    stack: nextjs
+    cwe: CWE-79
+    owasp: A03:2021-Injection
+    asvs: V5.3.3
+    blocking: true
+    basis: claude_docs/conventions/security.md#화면 쪽
+    fix: '/ 로 시작하고 // 로 시작하지 않는 상대 경로만 쓰고, 나머지는 기본 화면으로 바꾼다'

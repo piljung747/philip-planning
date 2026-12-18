@@ -1,0 +1,35 @@
+rules:
+- id: next-middleware-matcher-excludes
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: middleware matcher 가 부정 전방 탐색으로 경로를 뺀다. 보호해야 할 경로가 빠졌는지 확인한다
+  pattern-regex: matcher\s*:\s*\[?\s*['"`][^'"`]*\(\?!
+  metadata:
+    stack: nextjs
+    cwe: CWE-862
+    owasp: A01:2021-Broken Access Control
+    asvs: V4.1.1
+    blocking: false
+    basis: claude_docs/conventions/security.md#Next.js 서버·클라이언트 데이터 경계
+    fix: 뺀 경로가 정적 자산·공개 화면뿐인지 확인한다. 보호 경로가 빠졌다면 matcher 에 넣는다
+- id: next-client-only-auth-guard
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: 클라이언트 코드만으로 로그인 화면으로 보낸다. 서버 쪽 판정 없이는 보호가 아니다
+  patterns:
+  - pattern-inside: |
+      'use client';
+      ...
+  - pattern-inside: |
+      useEffect(() => { ... }, ...)
+  - pattern-either:
+    - pattern: $R.replace("=~/^\/(login|signin|auth)/")
+    - pattern: $R.push("=~/^\/(login|signin|auth)/")
+  metadata:
+    stack: nextjs
+    cwe: CWE-602
+    owasp: A01:2021-Broken Access Control
+    asvs: V4.1.1
+    blocking: false
+    basis: claude_docs/conventions/security.md#화면 쪽
+    fix: middleware 나 서버 컴포넌트에서 세션을 확인하고, 데이터는 서버 API 가 막는지 확인한다

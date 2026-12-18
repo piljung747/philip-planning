@@ -1,0 +1,26 @@
+rules:
+- id: spring-request-body-without-valid
+  languages: [java]
+  severity: WARNING
+  message: '@RequestBody 에 @Valid 가 없다. DTO 의 제약 어노테이션이 돌지 않는다'
+  patterns:
+  - pattern: |
+      $R $M(..., @RequestBody $T $B, ...) { ... }
+  - pattern-not: |
+      $R $M(..., @Valid $T $B, ...) { ... }
+  - pattern-not: |
+      $R $M(..., @Validated $T $B, ...) { ... }
+  - pattern-not: |
+      $R $M(..., @Validated(...) $T $B, ...) { ... }
+  - metavariable-regex:
+      metavariable: $T
+      regex: ^(?!(String|byte\[\]|Map<.*>|List<.*>|JsonNode|Resource)$).*
+  - focus-metavariable: $B
+  metadata:
+    stack: spring
+    cwe: CWE-20
+    owasp: A03:2021-Injection
+    asvs: V5.1.3
+    blocking: false
+    basis: claude_docs/conventions/security.md#입력 검증 — 서버가 최종 판정이다
+    fix: '@Valid 를 붙이고 DTO 필드에 길이·범위·형식 제약을 건다'

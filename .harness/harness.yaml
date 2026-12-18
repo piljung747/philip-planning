@@ -1,0 +1,83 @@
+# Harness Engine 프로젝트 설정.
+# 파서는 core/config.py 의 YAML 부분집합만 지원한다:
+#   중첩 매핑 · `키: 값` 스칼라 · 스칼라 리스트(- 값) · 주석.
+#   앵커·플로우 스타일·멀티라인 문자열은 줄 번호와 함께 거부된다.
+
+project:
+  name: "philip-planning"
+  # auto 면 코드베이스에서 판정한다 (settings.gradle → backend, package.json → frontend)
+  stack: planning
+
+# 하네스 갱신(`harness update`)이 원본을 어디서 받아오는가.
+# path 가 있으면 그 클론을 쓰고(그 저장소의 git 상태는 건드리지 않는다), 없으면 url 을
+# 공용 캐시에 클론해 최신 릴리스 태그를 체크아웃한다. cache 를 비우면 ~/.cache/du-nbiz-harness/.
+source:
+  path: ""
+  url: "https://github.com/datauniverse-lab/du-nbiz-ai-harness.git"
+  cache: ""
+
+paths:
+  docs: claude_docs
+  skills: .claude/skills
+  workspace: _workspace
+
+logging:
+  level: info      # debug | info | warn | error  (-v/-q 플래그가 우선한다)
+  file: ""         # 비우면 stderr 만. 상대 경로면 프로젝트 루트 기준
+
+ai:
+  provider: claude       # runners/ 의 어댑터 이름 (claude | codex | gemini)
+  timeout_seconds: 900
+  # provider 별 옵션 — 키 해석은 어댑터 몫이다 (자유형 절, 스키마 경고 제외).
+  # claude 가 읽는 키: model / permission_mode / extra_args
+  # codex 가 읽는 키: model / sandbox_mode / extra_args (실 CLI 미검증 — 계약만 고정)
+  # gemini 가 읽는 키: model / approval_mode / extra_args
+  # options:
+  #   claude:
+  #     model: claude-sonnet-5
+  #     permission_mode: acceptEdits
+  #   codex:
+  #     model: gpt-5-codex
+  #     sandbox_mode: workspace-write
+  #   gemini:
+  #     model: gemini-2.5-pro
+  #     approval_mode: auto_edit
+
+update:
+  keep: 10               # _workspace/harness-update/ 갱신 요약 보존 개수 (0 이하 = 무제한)
+
+# 반응형 디자인 검증(`responsive-check.sh`, 스펙 0037)의 프로젝트 설정. 비우면 기본값이다.
+# 등록된 프레임 크기(project.md 화면 ↔ 노드)가 여기 viewports 보다 우선한다.
+# design_compare:
+#   responsive:
+#     detect_breakpoints: true
+#     boundary_check: false
+#     figma_auto_mapping: true     # 캐시된 메타데이터에서 후보를 찾는다. 후보는 승인 전에 쓰지 않는다
+#     visual_comparison: true
+#     layout_validation: true
+#     generate_report: true
+#     concurrency: 2
+#     retries: 1
+#     viewports:                   # mobile·tablet·desktop 은 기본 프로파일을 덮고, 다른 이름은 더한다
+#       - mobile=375x812
+#       - fold=280x653
+#     masks:                       # 동적 요소. 보고서에 기록된다
+#       - "[data-dynamic]"
+
+runs:
+  keep: 20               # _workspace/runs/ 보존 개수 — 실행마다 쌓이는 산출물의 GC.
+                         # report.json 이 있는 완료 run 중 최신 N 밖만 지운다. report.json 이 없는
+                         # run 은 도는 중으로 보고 24시간 손대지 않았을 때만 지운다. 0 이하 = 무제한
+
+context:
+  # AI 에게 내보낼 컨텍스트 예산. 작업별 선별 규칙은 rules/context-map.yaml 에 있다
+  max_files: 20            # 번들 최대 파일 수 (넘치면 사유와 함께 제외 목록에 남는다)
+  max_lines_per_file: 500  # 파일당 최대 줄 수 (넘으면 앞부분만, 잘림 표시)
+  max_chars: 0             # 전체 문자 예산. 0 = 무제한
+  max_tokens: 0            # 전체 토큰 예산. 0 = 무제한. 초과분은 낮은 우선순위부터
+                           # 제거되고 제거 내역이 남는다 (전체 강제 전송 기본 경로 없음)
+  token_estimator: heuristic  # 토큰 추정 어댑터 (context/tokens.py — 실제 tokenizer 는 추가 등록)
+  include_git_diff: false  # 작업 프로파일(context-map)이 지정하지 않을 때의 기본값
+  git_diff_max_lines: 400
+  build_log_mode: errors-only  # errors-only(오류 주변만 추출) | full(상한까지) | off
+  build_log_max_lines: 200

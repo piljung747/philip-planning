@@ -1,0 +1,458 @@
+# 하네스 노드 그래프 — 무엇이 노드고, 생성기 뒤에 어떤 판정기가 서는가.
+#
+# 근거는 ADR 0012. 계약(종료 코드·기계 판독 출력)은 ADR 0011.
+# 이 파일을 읽는 것: `graph-check`(정의와 실물의 대조), `graph-run`(노드 하나와 그 gate 를
+# 순차 실행 — ADR 0013, git 에는 쓰지 않는다), `ci-gate.sh`(CI 가 돌 판정기 목록 — ADR 0019).
+# LLM 노드와 병렬 오케스트레이션은 돌지 않는다 — 그것은 오케스트레이터 스킬·외부 도구 몫이다.
+#
+# 형식 규약 (검사기가 awk 로 읽는다 — 지키지 않으면 파싱이 조용히 어긋난다):
+#   - `node: <id>` 로 시작하고 그 아래 두 칸 들여쓴 `키: 값` 이 그 노드에 속한다
+#   - 중첩·앵커(&·*)·다중 문서(---)·리스트 대시(-)를 쓰지 않는다. 목록은 쉼표로 붙인다
+#   - 값에 `#` 를 쓰지 않는다 (주석으로 잘린다)
+#
+# 필드:
+#   kind    verifier(판정) | mutator(변경) | advisor(조언) | llm(판단)
+#           advisor 는 스크립트와 `--json` 을 갖지만 **종료 코드로 판정하지 않는다** (ADR 0047).
+#           0 은 "실행했다" 이지 "통과했다" 가 아니고 1 을 쓰지 않는다. 미실행은 사유로
+#           갈린다 — 2 는 설정이라서 안 돈 것, 3 은 켜 두었는데 모델에 닿지 못한 것이다
+#           (이슈 #106). ci-gate·graph-run 은 kind 로 대상을 거르므로 이 종류를 실행하지
+#           않는다 — 부르는 것은 워크플로다
+#   stack   backend | frontend | mobile | planning | both | all — both 는 코드 스택(백엔드·프론트·모바일), all 은 기획까지 네 스택이다 (ADR 0086·ADR h0115)
+#   script  실행 파일 경로. llm 은 `-` (스크립트가 없다)
+#   json    yes | no   — verifier 와 advisor 는 yes, 나머지는 no (ADR 0011·0047)
+#   gate    이 노드 뒤에 서는 판정기 id (쉼표). mutator 만 가진다
+#   runtime shell(기본) | engine — 계약을 **어떻게** 확인하는지가 다르다. 엔진 커맨드는
+#           Python 이라 셸 문자열 검사(--json·exit 2)가 성립하지 않는다
+#   command 엔진 서브커맨드 (`./harness <command>`). `runtime: engine` 노드는 반드시 갖고, 그 밖의
+#           노드는 갖지 않는다. 실행기(graph-run·ci-gate)가 이 값으로 엔진을 부른다 — 노드 id 와
+#           엔진 커맨드를 같은 것으로 가정하지 않는다 (ADR h0145 · 이슈 #442). graph-check 가
+#           값의 존재와 그 스택 설치본에 등재된 커맨드인지를 대조한다. 커맨드마다 다른 인자
+#           (`check` 의 `--strict`·`--base`, `--json` 모양)는 정의가 아니라 graph-parse.sh 의
+#           `graph_engine_exec` 가 가른다
+#   live    yes | no(기본) — verifier 만. 실기동 전제(서버·브라우저·페어 백엔드)가 있는
+#           판정기다. CI 게이트(ci-gate.sh)는 live: no 를 Tier 1(PR 정적 게이트)로 돌리고,
+#           live: yes 는 --live 옵트인 시에만 더한다 (ADR 0019 — 환경 없는 대상의
+#           상시 빨간불은 게이트 무시로 이어진다)
+#   base    yes | no(기본) — 셸 verifier 만. 변경분 판정(`--base=<ref>`)을 받는 판정기다.
+#           ci-gate.sh 가 PR base 를 이 노드에만 넘긴다 (ADR 0051). 엔진 check 는 따로 넘긴다
+#   note    한 줄 설명
+
+version: 1
+
+# ── 판정기 ────────────────────────────────────────────────────────
+# 종료 코드: 0 판정 통과 / 1 판정 실패 / 2 미실행. 미실행은 통과로 세지 않는다.
+
+node: check
+  kind: verifier
+  stack: backend
+  script: harness
+  json: yes
+  runtime: engine
+  command: check
+  note: 미커밋 변경 판정 — Mutation Guard·공유 파일 위험·컴파일·report.json
+
+node: smoke
+  kind: verifier
+  stack: backend
+  script: .claude/skills/runtime-verify/scripts/smoke.sh
+  json: yes
+  live: yes
+  note: 실기동 — 기동·게이트웨이 경유·인증 차단·에러코드 대조
+
+node: fe-check
+  kind: verifier
+  stack: frontend
+  script: .claude/skills/frontend-verify/scripts/fe-check.sh
+  json: yes
+  note: 프론트 정적 판정 — 계층·계약·시각 필드·권한·의존성 취약점
+
+node: rn-check
+  kind: verifier
+  stack: mobile
+  script: .claude/skills/mobile-verify/scripts/rn-check.sh
+  json: yes
+  note: RN 정적 판정 — 계층 경계·계약 등록·권한 규칙·보안(WebView 를 쓰면 그 경계도)·창 크기·개발용 화면 진입
+
+node: rn-e2e
+  kind: verifier
+  stack: mobile
+  script: .claude/skills/mobile-verify/scripts/rn-e2e.sh
+  json: yes
+  live: yes
+  note: 앱 실기동 — Android·iOS 에서 Maestro 시나리오 판정 (ADR h0117)
+
+node: rn-design
+  kind: verifier
+  stack: mobile
+  script: harness
+  json: yes
+  runtime: engine
+  command: rn-design
+  live: yes
+  note: 앱 시안 대조 — 기기 화면과 Figma 참조의 불일치 비율. 참고용이라 어느 gate 에도 넣지 않는다 (스펙 0144)
+
+node: contract-check
+  kind: verifier
+  stack: frontend
+  script: .claude/skills/contract-check/scripts/contract-check.sh
+  json: yes
+  live: yes
+  note: 선언 ↔ 실서버 응답 실측 (필드·타입·봉투)
+
+node: e2e-check
+  kind: verifier
+  stack: frontend
+  script: .claude/skills/e2e-check/scripts/e2e-check.sh
+  json: yes
+  live: yes
+  note: 화면 실기동 — FE 를 띄워 브라우저로 라우트 스모크·시나리오 판정 (Playwright, ADR 0016)
+
+node: story-check
+  kind: verifier
+  stack: frontend
+  script: .claude/skills/story-check/scripts/story-check.sh
+  json: yes
+  note: 스토리 실기동 — 스토리북을 빌드해 스토리마다 브라우저로 열어 렌더·JS 오류 판정
+
+node: spec-check
+  kind: verifier
+  stack: both
+  script: .claude/skills/spec-check/scripts/spec-check.sh
+  json: yes
+  base: yes
+  note: 스펙이 판정 가능한 상태인가 (수단·미해결·번호 충돌) + 변경분 구현 진입 판정 (--base · ADR 0051)
+
+node: graph-check
+  kind: verifier
+  stack: all
+  script: .claude/skills/graph-check/scripts/graph-check.sh
+  json: yes
+  note: 이 정의와 실물의 대조. 자기 자신도 노드다
+
+node: integrity-check
+  kind: verifier
+  stack: all
+  script: .claude/skills/integrity-check/scripts/integrity-check.sh
+  json: yes
+  note: 설치본 무결성 — 릴리스 태그의 재설치 재현과 대조. HARNESS_REPO_URL 미설정이면 미실행 (ADR 0041)
+
+node: plan-docs-check
+  kind: verifier
+  stack: planning
+  script: .claude/skills/plan-docs-check/scripts/plan-docs-check.sh
+  json: yes
+  note: 기획 문서 판정 — 문서 검증(D1~D9)·--handoff 인계 검증(H1~H8, H7 은 기술 검토서·H8 은 비기능 요구서)·승인은 HEAD 의 승인 대장만 센다·--render 는 같은 판정으로 HTML 사본을 만든다 (스펙 0088·0089·0090 · ADR 0086·0087·0088)
+
+node: comment-check
+  kind: verifier
+  stack: both
+  script: .claude/skills/comment-check/scripts/comment-check.sh
+  json: yes
+  note: 주석 규약 중 형태 결정 가능 축 — 추적 없는 TODO·죽은 코드 주석은 FAIL, 나머지는 경고. 의미 판정은 comment-guardian·감사 22번 (ADR 0048). 소스 없으면 미실행
+
+node: glossary-check
+  kind: verifier
+  stack: both
+  script: .claude/skills/naming-check/scripts/glossary-check.sh
+  json: yes
+  base: yes
+  note: 용어사전 변경 행의 비고 — 상한 600자 초과(래칫)·경위(날짜·PR 번호)·빈 칸은 FAIL, 인용 둘 이상은 경고. 의미 판정은 naming-guardian (ADR 0073). 바뀐 행 없으면 미실행
+
+node: prose-check
+  kind: verifier
+  stack: both
+  script: .claude/skills/docs-sync/scripts/prose-check.sh
+  json: yes
+  base: yes
+  note: Markdown 바뀐 문단의 문장 — 한 문장 엠대시 둘 이상은 FAIL, prose.md 피하는 표현·엠대시는 경고. 문맥 검토는 작성자·리뷰어 (ADR 0077). 바뀐 문서 없으면 미실행
+
+node: doc-size-check
+  kind: verifier
+  stack: both
+  script: .claude/skills/docs-sync/scripts/doc-size-check.sh
+  json: yes
+  note: 매 실행 읽히는 문서의 크기 — 실행 문서 48KB·등록형 SSOT 256KB·행 2KB 초과는 경고만 내고 막지 않는다(exit 0). 처리는 compliance.md (ADR 0084). 판정할 문서 없으면 미실행
+
+node: dev-docs-check
+  kind: verifier
+  stack: both
+  script: .claude/skills/dev-docs/scripts/dev-docs-check.sh
+  json: yes
+  note: 개발 산출물 정합성 — 문서가 코드보다 낡음·MISMATCH·끊긴 교차 참조·Mermaid 구문은 FAIL, UNKNOWN 은 경고, 재료 없음은 NOT_VERIFIED (ADR 0081). 산출물 디렉토리 없으면 미실행
+
+node: security-check
+  kind: verifier
+  stack: both
+  script: .claude/skills/security-audit/scripts/security-check.sh
+  json: yes
+  live: yes
+  base: yes
+  note: Spring Boot·Next.js 보안 — Semgrep·Gitleaks·Trivy·하네스 규칙. 차단 정책 대상과 대장의 확인됨은 FAIL, 검토 필요는 경고 (ADR 0082). 도구가 대상 CI 에 없어 live 옵트인으로만 돈다. 도구 없음·지원 스택 없음은 미실행
+
+# ── 조언 노드 ─────────────────────────────────────────────────────
+# 판정하지 않는다. 종료 코드는 0 실행 / 2 미실행(설정) / 3 미실행(모델 호출 실패)이고
+# 1 을 쓰지 않는다 (ADR 0047 · 이슈 #106). 워크플로는 2 만 체크를 초록으로 접는다.
+# Tier 1 집계의 분모에 들어가지 않는다 — 비결정적 실행을 통과 수에 섞지 않는다.
+
+node: pr-review
+  kind: advisor
+  stack: both
+  script: .claude/skills/convention-audit/scripts/pr-review.sh
+  json: yes
+  note: PR 컨벤션 리뷰 — 감사 축(review.md §1·2·4·5·6)을 LLM 으로 돌려 붙박이 코멘트로 남긴다. 조언이고 병합을 막지 않는다 (스펙 0019)
+
+# ── 생성기 ────────────────────────────────────────────────────────
+# 종료 코드: 0 적용 / 1 거부(사유 출력). **2 를 쓰지 않는다** — 생성기에는
+# "미실행" 상태가 없다. 변경 목록은 자기 보고가 아니라 git 에서 읽는다.
+
+node: new-service
+  kind: mutator
+  stack: backend
+  script: .claude/skills/new-backend-service/scripts/add-service.sh
+  json: no
+  gate: check, smoke
+  note: 앱 서비스 모듈 추가 (등록 5곳)
+
+node: new-api
+  kind: mutator
+  stack: backend
+  script: .claude/skills/new-backend-api/scripts/add-api.sh
+  json: no
+  gate: check, smoke
+  note: 도메인 API 한 벌 (필드 명세 → 9파일 + 에러코드 + 라우트)
+
+node: add-gateway
+  kind: mutator
+  stack: backend
+  script: .claude/skills/add-backend-gateway/scripts/add-gateway.sh
+  json: no
+  gate: check, smoke
+  note: api-gateway 모듈 추가 + 기존 컨트롤러 라우트 등록
+
+node: new-batch-job
+  kind: mutator
+  stack: backend
+  script: .claude/skills/new-backend-batch-job/scripts/add-batch-job.sh
+  json: no
+  gate: check
+  note: 배치 Job 추가 (없으면 apps/batch-service 부트스트랩) — tasklet 또는 chunk, HTTP 없어 smoke 게이트 대상 아님
+
+node: new-ums
+  kind: mutator
+  stack: backend
+  script: .claude/skills/new-backend-ums/scripts/add-ums.sh
+  json: no
+  gate: check, smoke
+  note: UMS 발송 한 벌 (ums-service HTTP + ums-send-worker 헤드리스 워커) — 등록 4곳 + common 공유 심볼
+
+node: new-external-client
+  kind: mutator
+  stack: backend
+  script: .claude/skills/new-external-client/scripts/add-external-client.sh
+  json: no
+  gate: check
+  note: 외부 벤더 클라이언트 + 배선 4곳
+
+node: new-internal-client
+  kind: mutator
+  stack: backend
+  script: .claude/skills/new-internal-client/scripts/add-internal-client.sh
+  json: no
+  gate: check, smoke
+  note: 서비스 간 Feign — 대상 컨트롤러를 읽어 생성
+
+node: remove-service
+  kind: mutator
+  stack: backend
+  script: .claude/skills/remove-backend-service/scripts/remove-service.sh
+  json: no
+  gate: check, smoke
+  note: 서비스 폐기 (등록 5곳 역연산). 계획이 기본이고 삭제는 --apply
+
+node: new-fe-domain
+  kind: mutator
+  stack: frontend
+  script: .claude/skills/new-frontend-domain/scripts/add-fe-domain.sh
+  json: no
+  gate: fe-check, contract-check
+  note: 프론트 도메인 한 벌 + 교차 등록 2곳
+
+node: link-backend
+  kind: mutator
+  stack: frontend
+  script: .claude/skills/link-backend/scripts/link-backend.sh
+  json: no
+  gate: contract-check
+  note: 페어 백엔드 등록 — 계약 실측의 출발점
+
+node: link-design
+  kind: mutator
+  stack: frontend
+  script: .claude/skills/link-design/scripts/link-design.sh
+  json: no
+  gate: design-check
+  note: 디자인 소스 등록 — 화면 규격 확인의 출발점. 뒤의 게이트는 **대조 여부**만 본다 (일치는 사람 판정 — ADR 0021·0031)
+
+node: link-dev
+  kind: mutator
+  stack: planning
+  script: harness
+  json: no
+  runtime: engine
+  command: link-dev
+  note: 기획 저장소에 개발 저장소(이름·경로·스택) 등록 — 사전·기술 검토가 읽을 저장소의 출발점. 개발 저장소는 쓰지 않는다 (ADR 0088)
+
+node: link-planning
+  kind: mutator
+  stack: both
+  script: harness
+  json: no
+  runtime: engine
+  command: link-planning
+  gate: spec-check
+  note: 개발 저장소에 기획 저장소(경로) 등록 — spec-check 가 스펙의 기획 근거를 대조하는 출발점. 기획 저장소는 쓰지 않는다 (ADR 0096)
+
+node: design-check
+  kind: verifier
+  stack: frontend
+  script: .claude/skills/link-design/scripts/design-check.sh
+  json: yes
+  note: Figma 대조를 했는가 — 참조 PNG 실존·프레임 크기·렌더 viewport 일치·비교 이미지 (ADR 0031). 일치 여부는 판정하지 않는다. 디자인 소스 절 없으면 미실행
+
+node: link-component
+  kind: mutator
+  stack: frontend
+  script: .claude/skills/link-component/scripts/link-component.sh
+  json: no
+  gate: code-connect-check
+  note: Figma 컴포넌트 ↔ 코드 컴포넌트 Code Connect 연결 — *.figma.ts 골격·tsconfig exclude·project.md 공통 컴포넌트 표 (ADR 0028)
+
+node: code-connect-check
+  kind: verifier
+  stack: frontend
+  script: .claude/skills/link-component/scripts/code-connect-check.sh
+  json: yes
+  note: Code Connect 매핑 파일 판정 — 헤더·소스 실존·export·id 유일·TODO 잔존·등록·parser 형식 부재 (ADR 0028). 매핑 파일 없으면 미실행
+
+node: ci-setup
+  kind: mutator
+  stack: both
+  script: .claude/skills/ci-setup/scripts/ci-setup.sh
+  json: no
+  gate: graph-check
+  note: CI 게이트 워크플로 렌더 (ADR 0019). 기존 워크플로가 있으면 거부 — 덮지 않는다
+
+# ── LLM 노드 ──────────────────────────────────────────────────────
+# 기계 계약이 없다. 산출물은 `_workspace/NN_*.md` 이고 종료 코드도 없다.
+# 정의에 적는 이유는 **그래프에 이 자리가 있다는 것**을 외부 도구가 알게 하려는 것이다.
+
+node: specify
+  kind: llm
+  stack: both
+  script: -
+  json: no
+  note: 요구 명세 작성 (spec-author). 뒤에 spec-check 가 선다
+
+node: feasibility-review
+  kind: llm
+  stack: planning
+  script: -
+  json: no
+  note: 사전 검토서(PRE)·기술 검토서(TR) 작성 (feasibility-reviewer). 뒤에 plan-docs-check 가 서고, 기술 검토서는 인계 조건 H7 이다 (ADR 0088)
+
+node: requirements-analysis
+  kind: llm
+  stack: planning
+  script: -
+  json: no
+  note: 요구 원문을 요구사항 정의서(RQD)로 작성 (requirements-analyst). 뒤에 plan-docs-check 가 서고, 기능의 근거 요구 실존은 D3·형식은 D9 다 (ADR 0092)
+
+node: audit
+  kind: llm
+  stack: both
+  script: -
+  json: no
+  note: 컨벤션 감사 — 요구 축 포함 (BE 13 · FE F9)
+
+node: defect-review
+  kind: llm
+  stack: both
+  script: -
+  json: no
+  note: 결함 축 리뷰 (defect-hunter). 근거는 conventions/review.md 3절, 산출은 _workspace/14_defect_report.md. 기계 계약이 없어 게이트가 아니다 (ADR 0044)
+
+node: dev-team
+  kind: llm
+  stack: both
+  script: -
+  json: no
+  note: 오케스트레이터. 순서·병렬·재작업은 SKILL.md 가 SSOT (여기 적지 않는다)
+
+node: onboarding
+  kind: llm
+  stack: both
+  script: -
+  json: no
+  note: 프로젝트 온보딩 브리핑 — 읽기 전용, 산출은 _workspace/onboarding_brief.md 한 장. 게이트 없음
+
+node: fullstack-dev-team
+  kind: llm
+  stack: frontend
+  script: -
+  json: no
+  note: 풀스택 오케스트레이터 — 계약 확정 후 저장소 병렬, 머지 계획까지 (ADR 0014). FE 저장소 진입, dev-team 둘을 위임 호출
+
+# ── 노드가 아닌 스크립트 ──────────────────────────────────────────
+# 저장소 전용 도구다 — 대상에 배포되지 않거나(REPO_ONLY) 하네스 자신을 만드는 것이라
+# 그래프의 노드가 아니다. 검사기의 "전부 선언됐는가" 에서 제외한다.
+
+# selftest-harness.sh 는 셸 구간 케이스 본문이고 selftest.sh 는 `harness selftest` 런처다 (ADR 0029)
+ignore: install.sh, scan.sh, rebind.sh, verify.sh, selftest.sh, selftest-harness.sh, selftest-commands.sh
+ignore: scaffold.sh, scaffold-fe.sh, scaffold-rn.sh
+# graph-run 은 **노드가 아니라 노드를 부르는 것**이다 (ADR 0013). 자기를 노드로 적으면
+# 실행기가 실행기를 게이트로 가질 수 있게 되고, 그건 정의가 표현하려는 것이 아니다.
+ignore: graph-run.sh
+# ci-gate 도 같은 부류다 (ADR 0019) — CI 가 부르는 진입점이고, 이 정의에서 live: no
+# verifier 를 읽어 순차 실행한다. 노드로 적으면 실행기가 게이트가 된다.
+ignore: ci-gate.sh
+# 지표 적재·대시보드 (ADR 0022 · h0140) — 판정기는 스스로 적재하고, metrics-log 는
+# graph-run 이 생성기 노드 실행 뒤에 부르는 적재 접점이다. metrics-report 는 적재분을 그릴 뿐 판정도 변경도 아니다. 노드로 적으면
+# 지표가 게이트 자리에 설 수 있게 된다 — 지표는 게이트가 아니다.
+# benchmark-report 도 같은 부류다 (ADR 0023) — 벤치마크 케이스 장부를 그릴 뿐이다.
+# flow-report 도 같다 (ADR 0024) — 실행 흐름 trace 를 그릴 뿐이다. flow-trace 는 세션 기록에서 그 trace 를 만들 뿐이다 (ADR h0180).
+# benchmark-score 도 같다 (ADR 0037) — 케이스의 overall_score 를 게이트 사실에서
+# 파생해 채울 뿐 대상을 판정하지 않는다. 노드로 적으면 채점이 게이트 자리에 선다.
+# benchmark-ledger 도 같다 (ADR 0059) — 장부에 케이스·Run 자리를 만들고 옛 형식을 옮길 뿐이다.
+ignore: metrics-log.sh, metrics-report.sh, benchmark-report.sh, flow-report.sh, flow-trace.sh, benchmark-score.sh, benchmark-ledger.sh
+# 제보 초안 생성기 (ADR 0030) — 오케스트레이터가 Phase 3 에서 부르는 기반 도구다.
+# 판정도 변경도 아니고 대상 저장소를 고치지 않는다 — 노드로 적으면 제보가 게이트
+# 자리에 설 수 있게 된다. metrics-log 와 같은 부류다.
+ignore: harness-report.sh
+# Dockerfile 렌더러 (ADR 0025) — 노드(add-service·add-gateway·add-batch-job·스캐폴딩)가
+# 내부에서 부르는 하위 렌더러다. 노드로 적으면 부분 산출물이 독립 실행 단위처럼 보인다.
+ignore: render-dockerfile.sh
+# render-shot 은 게이트가 아니라 Figma 대조의 **재료 생성기**다 (ADR 0027) — 떠 있는 서버의
+# 스크린샷을 남길 뿐 판정하지 않는다. 노드로 적으면 스크린샷 생성이 게이트 자리에 선다.
+ignore: render-shot.sh
+# render-crop 은 대조 재료를 잘라 보는 보조 도구다 (스펙 0035). render-shot 과 같은 부류로 판정하지 않는다.
+ignore: render-crop.sh
+# responsive-check 도 게이트가 아니라 폭별 재료와 판정표를 만드는 실행기다 (ADR 0070). 필수 게이트로 세우지 않는다.
+ignore: responsive-check.sh
+# naming-candidates 는 게이트가 아니라 네이밍 판정의 **전처리**다 (ADR 0062) — naming-guardian 이
+# 판정 전에 돌려 용어사전 후보 행을 한 파일로 받을 뿐 판정하지 않는다. 노드로 적으면 후보 추출이
+# 게이트 자리에 서고, 그 산출물(후보 파일)이 판정처럼 읽힌다.
+ignore: naming-candidates.sh
+# project-view.sh 도 같은 부류 — docs-navigator 가 브리프 전에 돌리는 전처리(ADR 0063), 게이트가 아니다.
+ignore: project-view.sh
+# verify-scope.sh 는 판정기가 아니라 판정기들의 **범위**를 정하는 전처리다 (ADR 0064) — 오케스트레이터가
+# 구현 뒤 돌려 등급·돌릴 명령·같은 트리 장부를 받을 뿐 통과/실패를 내지 않는다.
+ignore: verify-scope.sh
+# dev-docs.sh 는 산출물 생성·판정·미리보기를 함께 받는 다동작 런처다 (ADR 0081) — 첫 인자가 동작 이름이라
+# 판정기 계약(첫 인자 = 대상 경로)이 성립하지 않는다. 판정 노드는 dev-docs-check.sh 다.
+ignore: dev-docs.sh
+# build-check.sh 는 프론트 구현자가 마감 단계에서 부르는 보조 스크립트다(ADR h0107) — 타입 검사·빌드를 한 번에 돌리고
+# 빌드 환경변수를 임시로 채웠다 지운다. 대상 판정은 fe-check·e2e-check 와 채점기의 fe_build 가 맡으므로 게이트 노드가 아니다.
+ignore: build-check.sh
+# rn-device.sh 는 판정기가 아니라 기기 조작 도구다(스펙 0146). rn-device-verifier 가 스펙의 기기 기준을 확인하며 부르고,
+# 통과·실패는 그 에이전트가 증거 화면으로 적는다. 노드로 적으면 기기 조작이 게이트 자리에 선다.
+ignore: rn-device.sh

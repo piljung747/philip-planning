@@ -1,0 +1,55 @@
+# 작업 유형 → 컨텍스트 프로파일 (context/builder.py 가 읽는다).
+# docs-router 의 "필요한 문서만 읽는다" 로드맵을 기계화한 것이다.
+#
+# 키: 작업 유형 이름 (harness context <이름>)
+#   docs:     포함할 규칙 문서 (루트 상대 경로 — claude_docs SSOT 를 참조만 한다)
+#   layers:   포함할 코드 계층, 이 순서가 예산 소진 우선순위다
+#             (controller | service | domain | mapper)
+#   build:    settings.gradle + build.gradle 포함 여부
+#   config:   application*.yml 포함 여부
+#   git_diff: diff 포함 여부 (생략하면 harness.yaml 의 context.include_git_diff)
+#
+# 문서 경로가 이 스택에 없으면(프론트 설치 등) 그 항목만 "파일 없음"으로 제외된다.
+
+generic:
+  docs:
+    - claude_docs/project.md
+
+new-api:
+  docs:
+    - claude_docs/project.md
+    - claude_docs/conventions/api.md
+    - claude_docs/conventions/persistence.md
+    - claude_docs/conventions/error-codes.md
+    - claude_docs/glossary.md
+  layers:
+    - controller
+    - service
+    - domain
+    - mapper
+  build: true
+  config: false
+  git_diff: false
+
+new-service:
+  docs:
+    - claude_docs/project.md
+    - claude_docs/architecture.md
+    - claude_docs/conventions/config.md
+    - claude_docs/conventions/build.md
+  build: true
+  config: true
+  git_diff: false
+
+review:
+  docs:
+    - claude_docs/project.md
+    - claude_docs/conventions/review.md
+    - claude_docs/contracts.md
+  layers:
+    - controller
+    - service
+    - domain
+  build: false
+  config: false
+  git_diff: true

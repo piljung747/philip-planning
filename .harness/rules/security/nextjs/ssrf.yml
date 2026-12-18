@@ -1,0 +1,46 @@
+rules:
+- id: next-ssrf-fetch-user-url
+  languages: [javascript, typescript]
+  severity: ERROR
+  message: 서버 코드가 요청 값으로 만든 주소를 호출한다. 내부망 주소를 부를 수 있다
+  mode: taint
+  pattern-sources:
+  - pattern: searchParams.get(...)
+  - pattern: searchParams.getAll(...)
+  - patterns:
+    - pattern: searchParams.$K
+    - metavariable-regex:
+        metavariable: $K
+        regex: ^(?!(get|getAll|has|toString|entries|keys|values|forEach|size)$)
+  - pattern: (await searchParams).$K
+  - pattern: await searchParams
+  - pattern: params.$K
+  - pattern: (await params).$K
+  - pattern: await params
+  - pattern: $U.searchParams.get(...)
+  - patterns:
+    - pattern: $FD.get(...)
+    - metavariable-regex:
+        metavariable: $FD
+        regex: (?i)^form(data)?$
+  pattern-sinks:
+  - patterns:
+    - pattern-not-inside: |
+        'use client';
+        ...
+    - pattern-either:
+      - pattern: fetch($URL, ...)
+      - pattern: axios($URL, ...)
+      - pattern: axios.$M($URL, ...)
+      - pattern: new URL($URL)
+    - focus-metavariable: $URL
+    - pattern-not-regex: "`(/|\\$\\{[A-Z_][A-Z0-9_.]*\\}|\\$\\{process\\.env\\.[A-Z0-9_]+\\}|https?://[^$/`]+/)[^`]*`"
+    - pattern-not-regex: "^['\"](/|https?://[^'\"/]+/)[^'\"]*['\"]\\s*\\+"
+  metadata:
+    stack: nextjs
+    cwe: CWE-918
+    owasp: A10:2021-Server-Side Request Forgery
+    asvs: V12.6.1
+    blocking: true
+    basis: claude_docs/conventions/security.md#SSRF·외부 호출
+    fix: 고정한 API 주소 뒤의 경로·쿼리에만 요청 값을 encodeURIComponent 로 넣는다

@@ -1,0 +1,59 @@
+rules:
+- id: next-open-redirect
+  languages: [javascript, typescript]
+  severity: ERROR
+  message: 요청 값으로 이동한다. 외부 주소가 오면 로그인 화면이 피싱 페이지로 가는 통로가 된다
+  mode: taint
+  pattern-sources:
+  - pattern: searchParams.get(...)
+  - pattern: searchParams.getAll(...)
+  - patterns:
+    - pattern: searchParams.$K
+    - metavariable-regex:
+        metavariable: $K
+        regex: ^(?!(get|getAll|has|toString|entries|keys|values|forEach|size)$)
+  - pattern: (await searchParams).$K
+  - pattern: await searchParams
+  - pattern: $U.searchParams.get(...)
+  - pattern: useSearchParams().get(...)
+  - patterns:
+    - pattern-inside: |
+        const $SP = useSearchParams();
+        ...
+    - pattern: $SP.get(...)
+  - pattern: $ROUTER.query.$K
+  pattern-sanitizers:
+  - patterns:
+    - pattern: $F(...)
+    - metavariable-regex:
+        metavariable: $F
+        regex: (?i).*(safe|saniti[sz]e|valid|internal|relative|allow|same_?origin).*
+  - patterns:
+    - pattern-either:
+      - pattern: $F("=~/^\//", ...)
+      - pattern: $F(ROUTES.$X, ...)
+      - pattern: $F(pathname, ...)
+      - pattern: $F(ROUTES.$X(...), ...)
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern: redirect($T, ...)
+      - pattern: permanentRedirect($T, ...)
+      - pattern: NextResponse.redirect($T, ...)
+      - pattern: NextResponse.redirect(new URL($T, ...), ...)
+      - pattern: $R.push($T, ...)
+      - pattern: $R.replace($T, ...)
+      - pattern: window.location.href = $T
+      - pattern: window.location.assign($T)
+      - pattern: window.location.replace($T)
+      - pattern: location.href = $T
+    - focus-metavariable: $T
+    - pattern-not-regex: '`(/|\$\{(pathname|basePath|ROUTES\.|[A-Z][A-Z0-9_]*[}.]))[^`]*`'
+  metadata:
+    stack: nextjs
+    cwe: CWE-601
+    owasp: A01:2021-Broken Access Control
+    asvs: V5.1.5
+    blocking: true
+    basis: claude_docs/conventions/security.md#화면 쪽
+    fix: '/ 로 시작하고 // 로 시작하지 않는 값만 쓰고, 나머지는 기본 화면으로 보낸다'

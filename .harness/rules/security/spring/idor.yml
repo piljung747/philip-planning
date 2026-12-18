@@ -1,0 +1,38 @@
+rules:
+- id: spring-path-id-without-session
+  languages: [java]
+  severity: WARNING
+  message: 경로 변수 ID 로 조회하는데 세션을 받지 않는다. 소유권 확인 없이 남의 데이터를 줄 수 있다
+  paths:
+    exclude:
+    - "**/internal/**"
+  patterns:
+  - pattern-not-inside: |
+      @RequestMapping("=~/.*\/(admin|internal)(\/|$).*/")
+      class $C { ... }
+  - pattern-either:
+    - pattern: |
+        @$MAP(...)
+        $R $M(..., @PathVariable $T $ID, ...) { ... }
+    - pattern: |
+        @$MAP(...)
+        $R $M(..., @PathVariable(...) $T $ID, ...) { ... }
+  - metavariable-regex:
+      metavariable: $MAP
+      regex: ^(Get|Put|Patch|Delete|Post)Mapping$
+  - pattern-not: |
+      $R $M(..., @DatauSession $ST $S, ...) { ... }
+  - pattern-not: |
+      $R $M(..., @DatauSession(...) $ST $S, ...) { ... }
+  - pattern-not: |
+      $R $M(..., @AuthenticationPrincipal $ST $S, ...) { ... }
+  - pattern-not: |
+      $R $M(..., SessionContext $S, ...) { ... }
+  metadata:
+    stack: spring
+    cwe: CWE-639
+    owasp: A01:2021-Broken Access Control
+    asvs: V4.2.1
+    blocking: false
+    basis: claude_docs/conventions/security.md#입력 검증 — 서버가 최종 판정이다
+    fix: 세션을 받아 서비스 메서드 안에서 소유자를 확인한다. 공개 데이터라면 판정 대장에서 오탐으로 확정한다

@@ -1,0 +1,68 @@
+rules:
+- id: spring-ssrf-request-url
+  languages: [java]
+  severity: ERROR
+  message: 요청 값이 외부 호출의 URL 전체가 된다. 내부망 주소를 부를 수 있다
+  mode: taint
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: |
+          $R $M(..., @$A $T $P, ...) { ... }
+      - pattern-inside: |
+          $R $M(..., @$A(...) $T $P, ...) { ... }
+    - metavariable-regex:
+        metavariable: $A
+        regex: ^(RequestParam|PathVariable|RequestHeader|RequestBody|ModelAttribute)$
+    - pattern: $P
+  pattern-sanitizers:
+  - pattern: $A + $B
+  - pattern: String.format(...)
+  - pattern: UriComponentsBuilder.$X(...)
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern: $RT.getForObject($U, ...)
+      - pattern: $RT.getForEntity($U, ...)
+      - pattern: $RT.postForObject($U, ...)
+      - pattern: $RT.postForEntity($U, ...)
+      - pattern: $RT.exchange($U, ...)
+      - pattern: $RT.execute($U, ...)
+      - pattern: $WC.uri($U, ...)
+      - pattern: WebClient.create($U)
+      - pattern: new URL($U)
+      - pattern: URI.create($U)
+      - pattern: HttpRequest.newBuilder($U)
+    - focus-metavariable: $U
+  metadata:
+    stack: spring
+    cwe: CWE-918
+    owasp: A10:2021-Server-Side Request Forgery
+    asvs: V12.6.1
+    blocking: true
+    basis: claude_docs/conventions/security.md#SSRF·외부 호출
+    fix: 호스트는 벤더 Properties 의 base-url 로 고정하고, 요청 값은 경로·쿼리에만 인코딩해 넣는다
+- id: spring-ssrf-request-host
+  languages: [java]
+  severity: ERROR
+  message: 요청 값이 외부 호출 URL 의 호스트 자리에 들어간다
+  patterns:
+  - pattern-either:
+    - pattern-inside: |
+        $R $M(..., @$A $T $P, ...) { ... }
+    - pattern-inside: |
+        $R $M(..., @$A(...) $T $P, ...) { ... }
+  - metavariable-regex:
+      metavariable: $A
+      regex: ^(RequestParam|PathVariable|RequestHeader|RequestBody|ModelAttribute)$
+  - pattern-either:
+    - pattern: '"=~/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^/]*$/" + $P'
+    - pattern: '"=~/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^/]*$/" + $P.$GET()'
+  metadata:
+    stack: spring
+    cwe: CWE-918
+    owasp: A10:2021-Server-Side Request Forgery
+    asvs: V12.6.1
+    blocking: true
+    basis: claude_docs/conventions/security.md#SSRF·외부 호출
+    fix: 호스트는 벤더 Properties 의 base-url 로 고정하고, 요청 값은 경로·쿼리에만 인코딩해 넣는다

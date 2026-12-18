@@ -1,0 +1,53 @@
+rules:
+- id: spring-jwt-unsigned-parse
+  languages: [java]
+  severity: ERROR
+  message: 서명을 검증하지 않고 JWT 를 해석한다. 위조한 토큰이 그대로 통과한다
+  pattern-either:
+  - pattern: $P.parseClaimsJwt(...)
+  - pattern: $P.parseUnsecuredClaims(...)
+  - pattern: $P.unsecured()
+  - pattern: com.auth0.jwt.JWT.decode(...)
+  metadata:
+    stack: spring
+    cwe: CWE-347
+    owasp: A02:2021-Cryptographic Failures
+    asvs: V3.5.3
+    blocking: true
+    basis: claude_docs/conventions/security.md#인증·인가 — 규칙은 여기 있지 않다
+    fix: 서명 키를 지정한 파서의 parseSignedClaims(jjwt 0.12) 또는 JWTVerifier.verify 로 검증한다
+- id: spring-jwt-none-algorithm
+  languages: [java]
+  severity: ERROR
+  message: none 알고리즘을 허용하면 서명 없는 토큰을 받는다
+  pattern-either:
+  - pattern: SignatureAlgorithm.NONE
+  - pattern: com.auth0.jwt.algorithms.Algorithm.none()
+  - pattern: Jwts.SIG.NONE
+  metadata:
+    stack: spring
+    cwe: CWE-347
+    owasp: A02:2021-Cryptographic Failures
+    asvs: V3.5.3
+    blocking: true
+    basis: claude_docs/conventions/security.md#인증·인가 — 규칙은 여기 있지 않다
+    fix: HS256 이상의 서명 알고리즘과 환경변수의 키로 서명·검증한다
+- id: spring-jwt-parse-in-service
+  languages: [java]
+  severity: WARNING
+  message: 앱 서비스가 JWT 를 다시 해석한다. 게이트웨이가 검증하고 X-Session-Id 로 넘기는 계약이다
+  paths:
+    exclude:
+    - "*gateway*"
+  pattern-either:
+  - pattern: Jwts.parser()
+  - pattern: Jwts.parserBuilder()
+  - pattern: com.auth0.jwt.JWT.require(...)
+  metadata:
+    stack: spring
+    cwe: CWE-287
+    owasp: A07:2021-Identification and Authentication Failures
+    asvs: V3.5.3
+    blocking: false
+    basis: claude_docs/playbooks/add-auth-feature.md#체크리스트
+    fix: '@DatauSession SessionContext 로 세션을 받는다. 토큰 발급 서비스라면 판정 대장에서 오탐으로 확정한다'

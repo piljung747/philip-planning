@@ -1,0 +1,131 @@
+# 변경 표면 → 최소 검증 범위 (commands/scope.py 가 읽는다. 프로젝트 오버라이드 가능 — ADR 0064)
+#
+#   levels.<등급>.<규칙 이름>: { why, patterns }
+#     등급은 낮은 번호부터 높은 번호로 래칫이다 — 변경 파일 하나라도 높은 등급에 걸리면 실행 전체가 그 등급이다.
+#       0 none      테스트·컴파일 없음 (spec-check·graph-check 같은 문서 판정기만)
+#       1 compile   걸린 모듈 컴파일만
+#       2 module    걸린 앱 모듈의 테스트만 (`:apps:X:test`)
+#       3 all       전체 테스트 (공유 모듈·빌드 정의 — 어느 앱이 깨질지 모른다)
+#       4 smoke     전체 테스트 + 실기동 (게이트웨이·인증·자동설정·새 앱 모듈·빌드 플러그인)
+#     파일 하나가 여러 규칙에 걸리면 **높은 등급**이 그 파일의 등급이다. 예외는 등급 0 — 먼저 보고 끝낸다
+#     (`.claude/**` 의 템플릿이 `**/auth/**` 에 걸려 smoke 가 되지 않게). 0 은 "테스트 대상이 아니다" 라는 선언이다. 패턴은 mutation-policy 와 같다
+#     (`dir/**` 접두, fnmatch 글롭, 정확 경로). 보고의 "이유" 는 걸린 규칙의 why 다 — 사람이 등급을 올릴 때 근거를 본다.
+#     `final: true` 인 규칙은 걸리면 그 등급으로 끝낸다(등급 0 은 전부 final 이다) — 구체 규칙이 일반 규칙(공유 모듈 3)을 이기는 자리.
+#   unmatched_level: 어느 규칙에도 안 걸린 파일의 등급 — 모르는 것은 위로 둔다. 보고에 "규칙 없음" 으로 나와 규칙을 보탤 자리를 가리킨다.
+#
+# 설치본이 다른 디렉토리(예 `libs/`, `modules/`)를 쓰면 `.harness/rules/verify-scope.yaml` 로 덮는다 (엔진 파서는 매핑 리스트를
+# 받지 않는다 — 규칙은 이름 붙은 매핑이고 patterns 만 스칼라 리스트다).
+
+levels:
+  4:
+    gateway:
+      why: 게이트웨이 라우트·필터
+      patterns:
+        - apps/api-gateway/**
+        - gateway/**
+    autoconfig:
+      why: 자동설정 (AutoConfiguration·imports·@Conditional 은 기동해야 드러난다)
+      patterns:
+        - "**/META-INF/spring/*.imports"
+        - "**/*AutoConfiguration*.java"
+        - "**/spring.factories"
+    auth:
+      why: 인증·인가 (공개 경로·역할·토큰·세션)
+      patterns:
+        - "**/security/**"
+        - "**/auth/**"
+        - "**/*SecurityConfig*.java"
+        - "**/*AuthFilter*.java"
+        - "**/*JwtFilter*.java"
+    app-build:
+      why: 앱 모듈의 빌드 정의 (플러그인·의존 — 새 앱 모듈 추가도 여기 걸린다)
+      patterns:
+        - apps/*/build.gradle
+        - apps/*/build.gradle.kts
+  3:
+    shared-module:
+      why: 공유 모듈 (모든 앱이 의존한다)
+      patterns:
+        - common/**
+        - internal-client/**
+        - external-client/**
+        - libs/**
+        - modules/**
+    build-def:
+      why: 빌드 정의 (전 모듈의 컴파일·의존이 바뀐다)
+      patterns:
+        - build-logic/**
+        - buildSrc/**
+        - settings.gradle
+        - settings.gradle.kts
+        - build.gradle
+        - build.gradle.kts
+        - gradle.properties
+        - gradle/**
+        - gradlew
+        - gradlew.bat
+    db-migration:
+      why: DB 마이그레이션 (여러 앱의 영속 계층이 본다)
+      patterns:
+        - db/migration/**
+  2:
+    error-codes:
+      # final — 공유 모듈(3) 규칙보다 이 규칙이 이긴다. 에러코드 상수 추가는 도메인 API 마다 일어나는데 그때마다
+      # 전체 테스트(실측 57분)를 돌리면 규칙의 값이 없다. 그 상수 파일이 있는 모듈의 테스트(:common:test 실측 13초)와
+      # 걸린 앱 모듈 테스트로 충분하다. **기존 코드의 값·상태를 바꿨으면 에이전트가 3 으로 올린다** (래칫).
+      why: 에러코드 상수 — 추가만이면 그 모듈과 걸린 앱의 테스트. 기존 값 변경이면 3 으로 올린다
+      final: true
+      patterns:
+        - "**/*ErrorCodes*.java"
+        - "**/*ErrorCode.java"
+    app-source:
+      why: 앱 모듈 소스
+      patterns:
+        - apps/*/src/main/java/**
+        - apps/*/src/main/kotlin/**
+    app-test:
+      why: 앱 모듈 테스트
+      patterns:
+        - apps/*/src/test/**
+    app-resource:
+      why: 앱 모듈 리소스 (Mapper XML·schema.sql·메시지 — 테스트가 읽는다)
+      patterns:
+        - apps/*/src/main/resources/**/*.xml
+        - apps/*/src/main/resources/**/*.sql
+        - apps/*/src/main/resources/**/*.properties
+  1:
+    app-config:
+      why: 앱 설정 (yml — 키 오타는 컴파일이 아니라 기동이 잡는다. 포트·라우트가 걸리면 사람이 4 로 올린다)
+      patterns:
+        - apps/*/src/main/resources/**/*.yml
+        - apps/*/src/main/resources/**/*.yaml
+  0:
+    non-code:
+      why: 문서·하네스·CI·배포 정의 (spec-check·graph-check·integrity-check 가 본다)
+      patterns:
+        - claude_docs/**
+        - .claude/**
+        - .harness/**
+        - .github/**
+        - docs/**
+        - harness
+        - harness.cmd
+        - .harness-manifest
+        - .harness-version
+        - AGENTS.md
+        - CLAUDE.md
+        - CLAUDE.history.md
+        - "*.md"
+        - .gitignore
+        - .gitattributes
+        - .editorconfig
+        - _workspace/**
+        - _workspace_prev/**
+        - Dockerfile
+        - docker-compose.yml
+        - docker/**
+        - k8s/**
+        - deploy/**
+        - scripts/**
+
+unmatched_level: 3

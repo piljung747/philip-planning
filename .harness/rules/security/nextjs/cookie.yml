@@ -1,0 +1,28 @@
+rules:
+- id: next-cookie-missing-flags
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: 서버가 내리는 쿠키에 httpOnly·secure·sameSite 중 빠진 것이 있다
+  patterns:
+  - pattern-either:
+    - pattern: cookies().set(...)
+    - pattern: (await cookies()).set(...)
+    - pattern: $RES.cookies.set(...)
+    - patterns:
+      - pattern-either:
+        - pattern-inside: |
+            const $C = await cookies();
+            ...
+        - pattern-inside: |
+            const $C = cookies();
+            ...
+      - pattern: $C.set(...)
+  - pattern-not: '$X.set(..., {..., httpOnly: $A, ..., secure: $B, ..., sameSite: $D, ...})'
+  metadata:
+    stack: nextjs
+    cwe: CWE-1004
+    owasp: A05:2021-Security Misconfiguration
+    asvs: V3.4.2
+    blocking: false
+    basis: claude_docs/conventions/security.md#CORS·CSRF·쿠키
+    fix: 인증 쿠키라면 httpOnly·secure·sameSite 를 모두 명시한다. 화면 설정 같은 비인증 쿠키라면 판정 대장에서 오탐으로 확정한다

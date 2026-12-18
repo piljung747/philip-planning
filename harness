@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Python Harness Engine 런처 — 로직은 전부 .harness/ 에 있다 (셸은 런처만 한다).
+# 어느 워크트리에 복사돼도 자기 옆의 .harness/ 를 실행한다.
+HERE=$(cd "$(dirname "$0")" && pwd)
+for PY in python3 python "$LOCALAPPDATA"/Programs/Python/Python3*/python.exe; do
+  command -v "$PY" >/dev/null 2>&1 || continue
+  # Windows Microsoft Store 스텁(python 이름만 있고 실행 안 됨)을 걸러낸다
+  "$PY" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1 || continue
+  exec "$PY" "$HERE/.harness/main.py" "$@"
+done
+echo "python 3.9+ 가 없다 — 설치 후 다시 실행한다" >&2
+exit 2

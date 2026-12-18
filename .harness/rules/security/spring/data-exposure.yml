@@ -1,0 +1,59 @@
+rules:
+- id: spring-response-secret-field
+  languages: [java]
+  severity: ERROR
+  message: 응답 DTO 에 비밀번호·비밀값 필드가 있다. 응답에 실리면 되돌릴 수 없다
+  patterns:
+  - pattern-either:
+    - pattern: |
+        class $C { ... $T $F; ... }
+    - pattern: |
+        class $C { ... $T $F = $V; ... }
+    - pattern: |
+        record $C(..., $T $F, ...) { ... }
+  - metavariable-regex:
+      metavariable: $C
+      regex: .*(Response|Res|View|Result)$
+  - metavariable-regex:
+      metavariable: $F
+      regex: (?i)^(password|passwd|pwd|passwordHash|rawPassword|secret|clientSecret|secretKey|apiKey|privateKey|otp|otpCode)$
+  - pattern-not: |
+      class $C { ... @JsonIgnore $T $F; ... }
+  - pattern-not: |
+      record $C(..., @JsonIgnore $T $F, ...) { ... }
+  - focus-metavariable: $F
+  metadata:
+    stack: spring
+    cwe: CWE-200
+    owasp: A01:2021-Broken Access Control
+    asvs: V8.3.1
+    blocking: true
+    basis: claude_docs/conventions/security.md#로그·응답에 담지 않는 것
+    fix: 필드를 지운다. 등록 여부가 필요하면 credentialRegistered 같은 boolean 만 준다
+- id: spring-controller-returns-entity
+  languages: [java]
+  severity: WARNING
+  message: 컨트롤러가 Entity 를 그대로 반환한다. 컬럼이 늘면 응답이 조용히 넓어진다
+  patterns:
+  - pattern-either:
+    - pattern: |
+        @$MAP(...)
+        $R $M(...) { ... }
+    - pattern: |
+        @$MAP
+        $R $M(...) { ... }
+  - metavariable-regex:
+      metavariable: $MAP
+      regex: ^(Get|Post|Put|Patch|Delete|Request)Mapping$
+  - metavariable-regex:
+      metavariable: $R
+      regex: ^(.*<)?\w+Entity>*$
+  - focus-metavariable: $R
+  metadata:
+    stack: spring
+    cwe: CWE-213
+    owasp: A01:2021-Broken Access Control
+    asvs: V8.3.1
+    blocking: false
+    basis: claude_docs/conventions/security.md#로그·응답에 담지 않는 것
+    fix: 응답 DTO 로 옮겨 화면이 쓰는 필드만 담는다
