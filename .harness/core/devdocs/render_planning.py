@@ -42,9 +42,11 @@ TEMPLATES = {
     # 문서 목록과 검증 자료 페이지로 옮기고 링크만 둔다 — 화면을 보려는 사람이 문서 관리 정보를 먼저 지나지 않는다 (스펙 0133)
     # 첫 화면은 어떤 서비스인가 → 어떤 화면을 보면 되는가 → 이번 출시에 무엇이 드는가 → 지금 정하거나 재검토할 것 차례다.
     # 생성 방식·엔진·검증 결과는 검토 본문에 싣지 않는다 (스펙 0139)
-    "INDEX": (("purpose", "이 서비스가 하는 일"), ("screens", "검토할 화면"), ("scope", "이번 출시 범위"),
-              ("attention", "지금 정하거나 재검토할 것")),
-    "DOCS": (("status", "승인 현황"), ("browse", "전체 문서")),
+    # 첫 화면은 메뉴와 같은 읽는 순서다. 승인 상태와 정할 것은 문서 목록과 검증 자료에 있다 (스펙 0219)
+    "INDEX": (("purpose", "서비스 개요"), ("screens", "화면"), ("features", "기능"), ("rules", "규칙")),
+    # 문서 목록은 작성자가 보는 화면이다: 승인 현황 → 지금 정하거나 재검토할 것 → 전체 문서 (스펙 0219)
+    "DOCS": (("status", "승인 현황"), ("attention", "지금 정하거나 재검토할 것"), ("scope", "기능과 화면"),
+             ("browse", "전체 문서")),
     # 목적 → 대표 화면·흐름 → 핵심 제한 → 지금 정할 것 → 상세·전체 규칙 → 근거와 문서 정보 순이다 (스펙 0107 §2.2 · 0111 §2.3)
     # 기능은 목적 → 주요 동작 → 제한 → 정할 것 → 상세 조건 → 관련 문서 차례다. 참조 정책의 규칙은 정책서에서 읽는다 (스펙 0139)
     # 사람이 위에서 아래로 한 번 읽는 화면이다: 하는 일 → 진행 → 정해진 규칙 → 화면 → 남은 결정 → 자세히 보기(접힘).
@@ -121,14 +123,6 @@ def status_reasons(doc):
     return list(dict.fromkeys(out))
 
 
-def comp_status(doc, view):
-    """현재 상태 — 승인 배지와 막는 까닭. 첫 출시가 아닌 기능은 인계 대상이 아니라고 적는다 (스펙 0139)."""
-    if doc.get("scope") in ("후속", "제외"):
-        return comp_badge(doc["status"]) + ' <span class="pl-why">첫 출시 대상이 아니다</span>'
-    why = status_reasons(doc)
-    if not why:
-        return comp_badge(doc["status"]) + (' <span class="pl-why">개발로 넘길 수 있다</span>' if doc.get("handoff") == [] else "")
-    return comp_badge(doc["status"]) + ' <span class="pl-why">%s</span>' % h(" · ".join(why))
 FOLD_ROWS = 10     # 이보다 행이 많은 표는 접어 둔다
 LINK_RX = re.compile(r"(?<![A-Za-z0-9-])((?:FN|POL|NFR|RQD|PRE|TR|REQ|SCR)-\d{3}|Q-\d{2,3})(?!\d)")
 STEP_RX = re.compile(r"^(\d+)\.\s+(.*)$")
@@ -633,7 +627,7 @@ def comp_diagram(src, caption):
 # 내용이 없으면 영역째 빼는 영역 — 빈 제목을 읽고 지나가지 않게 한다 (스펙 0133)
 SKIP_EMPTY = {"SCR": ("problems", "open"), "MAP": ("tasks", "conditions"), "FN": ("preview", "undecided", "more"),
               "POL": ("states", "undecided", "more"), "RQD": ("decide", "conflicts"), "TR": ("decisions", "rest"),
-              "INDEX": ("attention",), "SCRD": ("current", "links", "sim"), "REQ": ("undecided",),
+              "INDEX": ("screens", "features", "rules"), "DOCS": ("attention", "scope"), "SCRD": ("current", "links", "sim"), "REQ": ("undecided",),
               "PRE": ("basis", "risks", "decide", "scope", "related")}
 
 
@@ -676,56 +670,39 @@ def _search_attr(d):
     return h(("%s %s" % (d["id"] or d["file"], d["name"])).lower())
 
 
-def area_of(doc):
-    """기능의 업무 묶음 — `업무 영역` 절, 없으면 사용자와 권한의 첫 역할이다 (스펙 0109 §2.1). (이름, 절에서 왔는가)."""
-    if doc.get("area"):
-        return doc["area"], True
-    roles = _roles(doc)
-    return (roles[0] if roles else "분류 없음"), False
+def _nav_link(up, d, current, here=False):
+    # 메뉴에는 사람이 읽는 이름만 둔다. ID 는 검색 값으로만 남는다 (스펙 0219)
+    return ('<a href="%s%s" data-row data-search="%s"%s>%s</a>'
+            % (up, h(quote(d["page"])), _search_attr(d), ' aria-current="page"' if here or d["page"] == current else "",
+               h(d["name"] or d["id"] or d["file"])))
 
 
-def areas(view):
-    """업무별 기능 [(업무, [기능])] — 기능 번호 순으로 처음 나온 업무부터다."""
-    out = {}
-    for d in view["docs"]:
-        if d["kind"] == "FN":
-            out.setdefault(area_of(d)[0], []).append(d)
-    return list(out.items())
-
-
-def _nav_link(up, d, current):
-    # 사람이 읽는 이름이 먼저이고 ID 는 보조다 (스펙 0107 §2.1)
-    return ('<a href="%s%s" data-row data-search="%s"%s>%s <span class="pl-name">%s</span></a>'
-            % (up, h(quote(d["page"])), _search_attr(d), ' aria-current="page"' if d["page"] == current else "",
-               h(d["name"] or d["id"] or d["file"]), h(d["id"] if d["name"] else "")))
+# 왼쪽 메뉴의 묶음 — 문서 종류가 아니라 사람이 읽는 순서다 (스펙 0219 · ADR h0182)
+NAV_GROUPS = (("1. 서비스 개요", ("RQD",)), ("2. 화면", ("MAP", "SCR")), ("3. 기능", ("FN",)), ("4. 규칙", ("POL",)))
+# 기획 내용이 아니라 검토와 판정의 기록인 문서 — 메뉴 맨 아래에 접어 둔다
+NAV_RECORDS = ("NFR", "PRE", "TR")
 
 
 def _nav(view, up, current):
     out = ['<button type="button" class="pl-menu" aria-expanded="false" aria-controls="pl-nav-body">메뉴</button>',
            '<div id="pl-nav-body" class="pl-nav-body">',
-           '<input type="search" id="dd-q" class="pl-search" placeholder="ID·이름 검색" aria-label="문서 검색">',
-           '<a href="%sindex.html"%s>대시보드</a>' % (up, ' aria-current="page"' if current == "index" else "")]
-    groups = areas(view)
-    if groups:
-        out.append('<p class="pl-nav-label">업무별 기능</p>')
-        for area, ds in groups:
-            here = any(d["page"] == current for d in ds)
-            out.append('<details class="pl-group"%s><summary>%s <span class="pl-n">%d</span></summary>'
-                       % (" open" if here or current == "index" else "", h(area), len(ds)))
-            out += [_nav_link(up, d, current) for d in ds]
-            out.append("</details>")
-    out.append('<p class="pl-nav-label">문서 종류별</p>')
-    for kind, label in KINDS:
-        docs = [d for d in view["docs"] if d["kind"] == kind]
+           '<input type="search" id="dd-q" class="pl-search" placeholder="이름 검색" aria-label="문서 검색">',
+           '<a href="%sindex.html"%s>처음</a>' % (up, ' aria-current="page"' if current == "index" else "")]
+    of = lambda kinds: [d for k in kinds for d in view["docs"] if d["kind"] == k]
+    for label, kinds in NAV_GROUPS:
+        docs = of(kinds)
         if not docs:
             continue
-        here = kind != "FN" and any(d["page"] == current or any(r["page"] == current for r in d.get("req_detail", []))
-                                    for d in docs)
-        out.append('<details class="pl-group"%s><summary>%s <span class="pl-n">%d</span></summary>'
-                   % (" open" if here else "", label, len(docs)))
-        out += [_nav_link(up, d, current) for d in docs]
-        out.append("</details>")
-    out.append("</div>")
+        out.append('<p class="pl-nav-label">%s</p>' % h(label))
+        # 요구 하나의 화면은 메뉴에 없다. 그 화면에 있으면 요구사항 정의서 줄이 지금 자리다
+        out += [_nav_link(up, d, current, any(r["page"] == current for r in d.get("req_detail", []))) for d in docs]
+    records = of(NAV_RECORDS)
+    here = current in ("documents", "checks") or any(d["page"] == current for d in records)
+    out.append('<details class="pl-group"%s><summary>검토 기록 <span class="pl-n">%d</span></summary>'
+               % (" open" if here else "", len(records)))
+    out += [_nav_link(up, d, current) for d in records]
+    out.append('<a href="%sdocuments.html"%s>전체 문서 목록</a>' % (up, ' aria-current="page"' if current == "documents" else ""))
+    out.append("</details></div>")
     return "".join(out)
 
 
@@ -770,17 +747,6 @@ def _purpose_blocks(lines):
     return out
 
 
-def comp_review_items(d):
-    """원문 검토 사항 — 판정기가 찾은 원문의 어긋남. 화면은 어느 쪽이 맞는지 정하지 않는다 (스펙 0111 §2.2)."""
-    items = d.get("review_items") or []
-    if not items:
-        return ""
-    return comp_callout("muted", "원문 검토 사항 %d건" % len(items),
-                        "<ul>%s</ul>" % "".join("<li>%s: 문단은 '%s' 라고 하지만 %s의 표에는 %d행이 있다. 맞는 쪽을 요청자가 정한다.</li>"
-                                                 % (h(x["section"]), h(x["said"]), h(x["where"]),
-                                                    x["rows"]) for x in items))
-
-
 def drop_none_cols(lines, names=()):
     """Markdown 표에서 본문 칸이 모두 '없음'·'-'·빈 칸인 열과, 머리가 `names` 인 열을 뺀다. 표가 아닌 줄과 다른 열은
     그대로다 (스펙 0139)."""
@@ -799,26 +765,8 @@ def drop_none_cols(lines, names=()):
     return out
 
 
-def _rqd_purpose(view, d):
-    """서비스 목적 — `서비스 요약` 이 있으면 그 문단, 없으면 `배경과 목표` 의 둘째 문단까지와 그 사이 표 (스펙 0109 §2.2 · 0111 §2.3)."""
-    href = "%s#r-overview" % quote(d["page"])
-    body = ('<p class="pl-lead">%s</p>' % _link_ids(h(d["summary"]), view, "") if d.get("summary")
-            else _md(_purpose_blocks(_sec(d, "배경과 목표")), view, ""))
-    return ('<h3><a href="%s">%s</a></h3>' % (h(href), h(d["name"])) + body + comp_review_items(d)
-            + '<p class="pl-more"><a href="%s">배경과 목표 전체</a></p>' % h(href))
-
-
 def _fn_item(view, d, up=""):
-    return '<li><a href="%s%s">%s</a> <span class="pl-name">%s</span></li>' % (up, h(quote(d["page"])), h(d["name"]), h(d["id"]))
-
-
-def _open_ui(d):
-    """화면의 정할 UI 수 — `사용 흐름 2 · 구성·표현 3`. 없으면 "-"."""
-    counts = {}
-    for x in ui_decisions(d).values():
-        if x["결정"] in ("제안", "재검토 필요"):
-            counts[x["분류"]] = counts.get(x["분류"], 0) + 1
-    return " · ".join("%s %d" % (c, counts[c]) for c in UI_CLASS_ORDER if c in counts) or "-"
+    return '<li><a href="%s%s">%s</a></li>' % (up, h(quote(d["page"])), h(d["name"]))
 
 
 def _first_sentence(text):
@@ -863,6 +811,44 @@ def _index_cells(kind, d, view):
     return [_id_link(view, d["target"], "") if d["target"] else "-", comp_badge(d["verdict"])]
 
 
+def comp_status(doc, view):
+    """현재 상태 — 승인 배지와 막는 까닭. 첫 출시가 아닌 기능은 인계 대상이 아니라고 적는다 (스펙 0139)."""
+    if doc.get("scope") in ("후속", "제외"):
+        return comp_badge(doc["status"]) + ' <span class="pl-why">첫 출시 대상이 아니다</span>'
+    why = status_reasons(doc)
+    if not why:
+        return comp_badge(doc["status"]) + (' <span class="pl-why">개발로 넘길 수 있다</span>' if doc.get("handoff") == [] else "")
+    return comp_badge(doc["status"]) + ' <span class="pl-why">%s</span>' % h(" · ".join(why))
+
+
+def area_of(doc):
+    """기능의 업무 묶음 — `업무 영역` 절, 없으면 사용자와 권한의 첫 역할이다 (스펙 0109 §2.1). (이름, 절에서 왔는가)."""
+    if doc.get("area"):
+        return doc["area"], True
+    roles = _roles(doc)
+    return (roles[0] if roles else "분류 없음"), False
+
+
+def areas(view):
+    """업무별 기능 [(업무, [기능])] — 기능 번호 순으로 처음 나온 업무부터다."""
+    out = {}
+    for d in view["docs"]:
+        if d["kind"] == "FN":
+            out.setdefault(area_of(d)[0], []).append(d)
+    return list(out.items())
+
+
+def comp_review_items(d):
+    """원문 검토 사항 — 판정기가 찾은 원문의 어긋남. 화면은 어느 쪽이 맞는지 정하지 않는다 (스펙 0111 §2.2)."""
+    items = d.get("review_items") or []
+    if not items:
+        return ""
+    return comp_callout("muted", "원문 검토 사항 %d건" % len(items),
+                        "<ul>%s</ul>" % "".join("<li>%s: 문단은 '%s' 라고 하지만 %s의 표에는 %d행이 있다. 맞는 쪽을 요청자가 정한다.</li>"
+                                                 % (h(x["section"]), h(x["said"]), h(x["where"]),
+                                                    x["rows"]) for x in items))
+
+
 def _scope_rows(view, fns, up=""):
     """이번 출시 기능 — 업무마다 기능, 하는 일, 화면, 상태 한 표다. 화면별 기능 연결·첫 출시 목록·업무별 기능을 합친 것이다.
     화면 칸은 화면 정의서, 화면이 필요 없는 자동 처리(이유), 아직 화면 정의가 필요한 기능을 나눠 적는다 (스펙 0139)."""
@@ -886,24 +872,23 @@ def _scope_rows(view, fns, up=""):
     return "".join(out)
 
 
-def index_page(view):
+def _open_ui(d):
+    """화면의 정할 UI 수 — `사용 흐름 2 · 구성·표현 3`. 없으면 "-"."""
+    counts = {}
+    for x in ui_decisions(d).values():
+        if x["결정"] in ("제안", "재검토 필요"):
+            counts[x["분류"]] = counts.get(x["분류"], 0) + 1
+    return " · ".join("%s %d" % (c, counts[c]) for c in UI_CLASS_ORDER if c in counts) or "-"
+
+
+def comp_attention(view):
+    """지금 정하거나 재검토할 것 — 형식 실패, 재검토, 남은 결정, 화면 UI 결정 대기, 승인 기록 주의. 작성자가 보는 문서 목록에
+    싣는다. 읽는 첫 화면에는 싣지 않는다 (스펙 0219)."""
     docs = view["docs"]
     by = lambda k: [d for d in docs if d["kind"] == k]
     norm = [d for d in docs if d["kind"] in NORMATIVE_KINDS]
-    fns = by("FN")
-    first = [d for d in fns if d.get("scope") not in ("후속", "제외")]
-    later = [d for d in fns if d.get("scope") in ("후속", "제외")]
-    regions = {}
-    rqds = by("RQD")
-    users = "".join(_md(drop_none_cols(_sec(d, "사용자")), view, "") for d in rqds if _sec(d, "사용자"))
-    regions["purpose"] = ("".join(_rqd_purpose(view, d) for d in rqds) or comp_empty("요구사항 정의서가 없다")) + (
-        "<h3>주요 사용자</h3>" + users if users else "")
-    regions["scope"] = (_scope_rows(view, first)
-                        + ("<h3>다음 출시로 미룬 기능</h3><ul class=\"pl-links\">%s</ul>" % "".join(_fn_item(view, d) for d in later)
-                           if later else "")
-                        + '<p class="pl-more"><a href="documents.html">전체 문서 목록</a> — 요구사항·기능·정책·검토서를 종류별로 본다</p>')
     scrs = by("SCR")
-    att = []
+    att = [comp_review_items(d) for d in by("RQD")]
     if view["fails"]:
         att.append(comp_callout("fail", "형식 검사에서 고칠 것이 %d건 있다" % len(view["fails"]),
                                 "<p>작성자가 고친 뒤 다시 만든다. 내용 검토는 그대로 해도 된다.</p>"))
@@ -950,14 +935,50 @@ def index_page(view):
                                 "<ul>%s</ul>" % "".join("<li>%s</li>" % h(x[3]) for x in ledger)))
     if not view["handoff_ok"]:
         att.append(comp_callout("warn", "승인 상태를 계산하지 못했다", "<p>커밋된 승인 기록이 없어 승인·개발 인계를 판정하지 않았다.</p>"))
-    regions["attention"] = "".join(att)
-    maps = by("MAP")
-    regions["screens"] = (("<p>화면 구조: %s</p>" % ", ".join(
-        '<a href="%s">%s</a>' % (h(quote(m["page"])), h(m["name"] or m["id"])) for m in maps) if maps else "")
-        + comp_table(["화면", "하는 일", "정할 UI"], [
-        ['<a href="%s">%s</a> <span class="pl-name">%s</span>' % (h(quote(d["page"])), h(d["name"] or d["id"]), h(d["id"])),
-         _mark(h(_first_sentence(" ".join(_plain(l) for l in _sec(d, "화면 목적") if l.strip())))), h(_open_ui(d))] for d in scrs])
-    ) if scrs else ""
+    return "".join(att)
+
+
+def comp_cards(items):
+    """이름과 한 줄 설명의 카드 묶음 — (주소, 이름, 설명). 첫 화면에서 화면과 기능을 고른다 (스펙 0219)."""
+    return '<div class="pl-cards">%s</div>' % "".join(
+        '<a class="pl-card" href="%s"><b>%s</b><span>%s</span></a>' % (h(href), h(name), _mark(h(desc)) if desc else "")
+        for href, name, desc in items) if items else ""
+
+
+def index_page(view):
+    """첫 화면 — 메뉴와 같은 읽는 순서다: 서비스 개요 → 화면 → 기능 → 규칙. 승인 상태와 정할 것은 싣지 않는다. 그것은
+    문서 목록과 검증 자료에 있다 (스펙 0219)."""
+    docs = view["docs"]
+    by = lambda k: [d for d in docs if d["kind"] == k]
+    fns = by("FN")
+    first = [d for d in fns if d.get("scope") not in ("후속", "제외")]
+    later = [d for d in fns if d.get("scope") in ("후속", "제외")]
+    regions = {}
+    rqds = by("RQD")
+    purpose = []
+    for d in rqds:
+        lead = ('<p class="pl-lead">%s</p>' % _link_ids(h(d["summary"]), view, "") if d.get("summary")
+                else _md(_purpose_blocks(_sec(d, "배경과 목표")), view, ""))
+        purpose.append(lead + '<p class="pl-more"><a href="%s">%s</a></p>' % (h(quote(d["page"])), h(d["name"] or d["id"])))
+    regions["purpose"] = "".join(purpose) or comp_empty("요구사항 정의서가 없다")
+    scrs, maps = by("SCR"), by("MAP")
+    todo = []
+    for m in maps:
+        for x in re.findall(r"정의 전:\s*([^|,\n]+)", "\n".join(l for _, b in m["sections"] for l in b)):
+            if x.strip() and x.strip() not in todo:
+                todo.append(x.strip())
+    regions["screens"] = (
+        ("<p>화면 구조: %s</p>" % ", ".join('<a href="%s">%s</a>' % (h(quote(m["page"])), h(m["name"] or m["id"])) for m in maps)
+         if maps else "")
+        + comp_cards([(quote(d["page"]), d["name"] or d["id"],
+                       _first_sentence(" ".join(_plain(l) for l in _sec(d, "화면 목적") if l.strip()))) for d in scrs])
+        + ('<p class="pl-with">아직 그리지 않은 화면: %s</p>' % h(", ".join(todo)) if todo else "")) if scrs or maps else ""
+    regions["features"] = (comp_cards([(quote(d["page"]), d["name"] or d["id"], d["description"]) for d in first])
+                           + ("<h3>다음 출시로 미룬 기능</h3><ul class=\"pl-links\">%s</ul>" % "".join(_fn_item(view, d) for d in later)
+                              if later else ""))
+    pols = by("POL")
+    regions["rules"] = ('<ul class="pl-links pl-links--cols">%s</ul>' % "".join(
+        '<li><a href="%s">%s</a></li>' % (h(quote(d["page"])), h(d["name"] or d["id"])) for d in pols)) if pols else ""
     # 머리에는 서비스 이름만 둔다 — 원본에서 만든 사본이라는 설명·승인 계산 방식·엔진 경고는 검증 자료에 있다 (스펙 0139)
     head = comp_header("기획 문서", "", view.get("project") or view["site"])
     return _render(view, "INDEX", regions, 0, "index", "대시보드", head=head)
@@ -2815,6 +2836,11 @@ def documents_page(view):
                           [[comp_badge(k), str(v)] for k, v in sorted(states.items())]) if states else ""
     # 문서 수·승인 수는 보조 정보라 아래에 둔다 (스펙 0109 §2.2)
     regions["status"] = status + counts + approval
+    regions["attention"] = comp_attention(view)
+    # 기능마다 화면이 있는지와 승인 상태 — 첫 화면에서 옮긴 표다 (스펙 0219)
+    regions["scope"] = _scope_rows(view, first) + (
+        "<h3>다음 출시로 미룬 기능</h3><ul class=\"pl-links\">%s</ul>" % "".join(_fn_item(view, d) for d in fns if d not in first)
+        if later else "")
     browse = []
     for kind, label in KINDS:
         ds = by(kind)

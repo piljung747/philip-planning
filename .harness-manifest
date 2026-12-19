@@ -1,5 +1,5 @@
 # harness-manifest v1 — install.sh 가 기록·판독한다. 손으로 고치지 않는다.
-# rev=88389782 stack=planning date=2026-12-19
+# rev=99535335 stack=planning date=2026-12-19
 87af3baee230d4b1f40d6659cfd1889c70834f71  .claude/agents/feasibility-reviewer.md
 58914c879e76d98b25f8ea389e31fd2cc15cd4a4  .claude/agents/requirements-analyst.md
 ea57f4138aca74ee2632325decfa325926ec4c3e  .claude/agents/service-planner.md
@@ -23,7 +23,7 @@ fb701abee42af57a6bc1fd7240131f9773bcb701  .claude/skills/integrity-check/SKILL.m
 6a7a693ce5761434cceb17fd089431092f1ffa91  .claude/skills/integrity-check/scripts/integrity-check.sh
 02fda1079184ee5640c6e8bc4f94ad3081312eef  .claude/skills/link-dev/SKILL.md
 2f354ed34155a127b48274ec7b3cdbb07737da6f  .claude/skills/plan-docs-check/SKILL.md
-979b4a70066b1b4768216ff01071af01e7e01ccf  .claude/skills/plan-docs-check/assets/planning.css
+f906918dd817056f1ec503c84b55336a83933d9c  .claude/skills/plan-docs-check/assets/planning.css
 84009165daa3c71381f368613ebc00a5de096494  .claude/skills/plan-docs-check/assets/planning.js
 3fc34b9b6ed21b59ddac804b37c356d7effbd731  .claude/skills/plan-docs-check/references/flow-examples.md
 f6ffe278dbfd24ed0c0562ac5f1118740fc5d0d0  .claude/skills/plan-docs-check/scripts/plan-docs-check.sh
@@ -97,7 +97,7 @@ d6a28d83732e294d7ddfb75f496e29542e166a41  .harness/core/devdocs/render_erd.py
 6f5c01ed38de3d2cce24c34b617e5787b8d98b56  .harness/core/devdocs/render_index.py
 179bbd4ded8694b555ca27ca9f3ed3552dcf9928  .harness/core/devdocs/render_monitoring.py
 1d2be533f516cd3d806c97b9fc9c4545afe3a3d9  .harness/core/devdocs/render_operations.py
-d1342458d46c8e41f013393d89291b322b335d23  .harness/core/devdocs/render_planning.py
+fe2e2481add642f647b2bea8fb46bcccb5cc7e8e  .harness/core/devdocs/render_planning.py
 0a1f42b3850634b2e1cf38213bf9039b19a12163  .harness/core/devdocs/render_release.py
 b2eee4bbf2cfeba72f0b97fa985b74dbadb3189f  .harness/core/devdocs/render_schema_history.py
 94fcb66138181abcb62b9a44509735a715653922  .harness/core/devdocs/render_terms.py
@@ -166,7 +166,7 @@ cc9a683cc97af34876abf01630ca494fa2311e10  AGENTS.md
 0048a24107a158033b0315909635234a21836c3f  claude_docs/conventions/planning-decisions.md
 c31a934fb994a26fbc7f08a04964766316421cca  claude_docs/conventions/planning-docs.md
 8212d9239d4beb340e51380d57e9e5fe3364a176  claude_docs/conventions/planning-flow.md
-3f41661cd1115ad552c27a08a72ea315c674d62e  claude_docs/conventions/planning-html.md
+c148365a025ce1287c1f5ea956d52c09d08c1ddb  claude_docs/conventions/planning-html.md
 05f10958ac9f56d4c37804731b2e1bd5d6a3bf0a  claude_docs/conventions/planning-screen-map.md
 58f4b75f7cbb8bde8278bf8644951180c290b1c6  claude_docs/conventions/planning-screens.md
 26ee658f0c87faaf05dbe6eac20e20139d7bc42a  claude_docs/conventions/prose.md
