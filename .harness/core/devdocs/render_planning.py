@@ -54,11 +54,13 @@ TEMPLATES = {
     # 요구사항은 무엇을 왜 → 출시 범위의 요구 → 남은 결정 → 요구 사이 충돌 → 정해진 값의 근거(확인 항목과 답) 차례다.
     # 다음 단계에 넘기는 내용·검증 경위·출처 경위는 원본에 있다 (스펙 0139)
     # 확인 항목과 답 전체는 본문이 아니라 결정 근거 페이지(RQE)다. 본문에는 결과·남은 결정과 그리로 가는 링크만 둔다 (스펙 0140)
+    # 결정 근거(확인 항목과 답)는 읽는 화면에서 잇지 않는다. 사람은 답이 반영된 요구를 읽는다 (스펙 0218 · ADR h0182)
     "RQD": (("overview", "한눈에 보기"), ("scope", "출시 범위와 요구사항"), ("decide", "남은 결정"),
-            ("conflicts", "요구사항 간 충돌"), ("evidence", "결정 근거")),
+            ("conflicts", "요구사항 간 충돌")),
     "RQE": (("summary", "확인 항목 현황"), ("list", "확인 항목과 답")),
-    "REQ": (("summary", "요구사항 요약"), ("content", "요구사항 내용"), ("criteria", "수용 기준"),
-            ("related", "관련 기능"), ("questions", "확인 질문과 답변"), ("undecided", "미결정")),
+    # 요구 하나는 무엇을 → 어떻게 되면 된 것인가(수용 기준) → 어느 기능이 맡나 → 남은 결정 차례다. ID·출시 범위는 머리에 있고
+    # 근거와 확인 질문·답변은 원본에 있다 (스펙 0218)
+    "REQ": (("content", "요구사항 내용"), ("criteria", "수용 기준"), ("related", "관련 기능"), ("undecided", "미결정")),
     # 기능 화면과 같은 차례다: 어디에 적용되나 → 정해진 규칙(주요 제한) → 상태가 바뀌는 흐름 → 남은 결정 → 자세히 보기(접힘).
     # 규칙 전문·수치 기준·예외·상태 전이 표는 주요 제한이 줄여 보인 내용이라 접어 싣는다 (스펙 0217 · ADR h0182)
     "POL": (("overview", "한눈에 보기"), ("limits", "정해진 규칙"), ("states", "상태가 바뀌는 흐름"),
@@ -630,8 +632,8 @@ def comp_diagram(src, caption):
 
 # 내용이 없으면 영역째 빼는 영역 — 빈 제목을 읽고 지나가지 않게 한다 (스펙 0133)
 SKIP_EMPTY = {"SCR": ("problems", "open"), "MAP": ("tasks", "conditions"), "FN": ("preview", "undecided", "more"),
-              "POL": ("states", "undecided", "more"), "RQD": ("decide", "conflicts", "evidence"), "TR": ("decisions", "rest"),
-              "INDEX": ("attention",), "SCRD": ("current", "links", "sim"), "REQ": ("questions", "undecided"),
+              "POL": ("states", "undecided", "more"), "RQD": ("decide", "conflicts"), "TR": ("decisions", "rest"),
+              "INDEX": ("attention",), "SCRD": ("current", "links", "sim"), "REQ": ("undecided",),
               "PRE": ("basis", "risks", "decide", "scope", "related")}
 
 
@@ -1637,7 +1639,8 @@ def _rqd_regions(view, doc, up):
     r["overview"] = (('<p class="pl-lead">%s</p>' % _link_ids(h(doc["summary"]), view, up) if doc.get("summary") else "")
                      + "".join("<h3>%s</h3>%s" % (h(n), _md(drop_none_cols(_sec(doc, n)), view, up))
                                for n in ("배경과 목표", "사용자") if _sec(doc, n))
-                     + comp_review_items(doc) + _fails_html(doc, view, up))
+                     # 예전 주소(`#q-01`)로 들어오면 결정 근거 페이지의 그 행으로 옮긴다 — 화면에 보이는 것은 없다 (스펙 0140)
+                     + (Q_HASH_SCRIPT % json.dumps(up + quote(questions_page(doc["page"]))) if qs else ""))
     groups = []
     for s, label in (("MVP", "첫 출시(MVP)"), ("후속", "후속 출시"), ("제외", "제외")):
         xs = [x for x in reqs if x["fields"].get("출시 범위") == s]
@@ -1651,17 +1654,9 @@ def _rqd_regions(view, doc, up):
                                    comp_links(view, [x["id"] for x in other], up)))
     r["scope"] = "".join(groups)
     # 남은 결정 — 답이 없는 확인 항목과, 후속 출시 요구에만 걸려 일부러 미룬 확인 항목을 나눈다
-    later = {x["id"] for x in reqs if x["fields"].get("출시 범위") in ("후속", "제외")}
-    refs = lambda q: set(re.findall(r"REQ-\d{3}", q.get("관련 요구", "")))
-    deferred = [q for q in qs if q.get("답변") and refs(q) and refs(q) <= later]
-    decide = comp_confirm(qs, view, up)
-    if deferred:
-        decide += comp_callout("muted", "후속 출시로 미룬 것 %d건 — 이번 출시를 막지 않는다" % len(deferred), "<ul>%s</ul>" % "".join(
-            '<li>%s %s — %s</li>' % (_id_link(view, q["ID"], up), _mark(h(q.get("질문", ""))),
-                                     _mark(h(q.get("답변", "")))) for q in deferred))
-    r["decide"] = decide
+    # 남은 결정은 답이 없는 확인 항목뿐이다. 답이 있는 항목은 요구에 반영된 결과로 읽는다 (스펙 0218)
+    r["decide"] = comp_confirm(qs, view, up)
     r["conflicts"] = "" if _is_none(_sec(doc, "요구사항 간 충돌")) else _md(_sec(doc, "요구사항 간 충돌"), view, up)
-    r["evidence"] = comp_q_evidence(doc, up) if qs else ""
     return r, False
 
 
@@ -1687,17 +1682,6 @@ def q_states(doc):
         refs = set(re.findall(r"REQ-\d{3}", q.get("관련 요구", "")))
         out[q["ID"]] = "open" if not q.get("답변") else "later" if refs and refs <= later else "done"
     return out
-
-
-def comp_q_evidence(doc, up):
-    """요구사항 본문의 결정 근거 — 상태별 건수와 근거 페이지 링크. 예전 주소(`#q-01`)로 들어오면 근거 페이지의 그 행으로 옮긴다
-    (스펙 0140)."""
-    states = list(q_states(doc).values())
-    href = up + quote(questions_page(doc["page"]))
-    counts = " · ".join("%s %d건" % (label, states.count(s)) for s, label in Q_STATES)
-    return ('<p>확인 항목 %d건 — %s. 질문과 답의 원문은 결정 근거에서 Q 번호·질문·답변·요구사항으로 찾는다.</p>'
-            '<p class="pl-more"><a href="%s">결정 근거 보기</a></p>' % (len(states), counts, h(href))
-            + Q_HASH_SCRIPT % json.dumps(href))
 
 
 Q_FILTER_SCRIPT = """<script>(function(){
@@ -1750,7 +1734,7 @@ def rqd_questions_page(view, doc):
     states = list(st.values())
     reg = {"summary": comp_summary([("요구사항 정의서", '<a href="%s">%s %s</a>' % (h(back), h(doc["id"]), h(doc["name"])))]
                                    + [(lab, "%d건" % states.count(s)) for s, lab in Q_STATES])
-           + '<p>답 없음과 후속 출시로 미룬 것은 <a href="%s#r-decide">요구사항 정의서의 남은 결정</a>에도 있다. '
+           + '<p>답이 없는 항목은 <a href="%s">요구사항 정의서</a>의 남은 결정에도 있다. '
              '관련 요구 칸의 링크는 그 요구사항으로 돌아간다.</p>' % h(back)}
     opts = "".join('<option value="%s">%s</option>' % (h(x), h(x)) for x in sorted(set(reqs)))
     reg["list"] = ('<p class="pl-filters"><input type="search" id="qe-q" placeholder="Q 번호·질문·답변 검색" aria-label="확인 항목 검색"> '
@@ -2869,20 +2853,12 @@ def req_page(view, doc, req):
     up = "../"
     f = req["fields"]
     r = {}
-    r["summary"] = comp_summary([("요구사항 ID", h(req["id"])), ("명칭", h(req["name"])), ("유형", h(req["kind"])),
-                                 ("출시 범위", comp_badge(f.get("출시 범위", ""))), ("근거", h(f.get("근거", ""))),
-                                 ("정의서", _id_link(view, doc["id"], up))])
     r["content"] = "".join("<h3>%s</h3><p>%s</p>" % (h(k), _mark(_link_ids(h(v), view, up)))
                            for k, v in f.items() if k not in ("근거", "출시 범위", "수용 기준") and v)
     r["criteria"] = ('<ol class="pl-criteria">%s</ol>' % "".join(
         "<li>%s</li>" % _mark(_link_ids(h(c), view, up)) for c in req["criteria"])) if req["criteria"] else ""
     r["related"] = comp_links(view, doc["req_users"].get(req["id"], []), up)
     mine = [q for q in doc.get("questions", []) if req["id"] in re.findall(r"REQ-\d{3}", q.get("관련 요구", ""))]
-    # 답을 언제 어느 대화에서 받았는지(출처)는 경위라 싣지 않는다 — 원본 표에 있다 (스펙 0139)
-    r["questions"] = comp_fold("확인 항목 %d건" % len(mine), comp_table(["ID", "질문", "답변"], [
-        [_id_link(view, q["ID"], up), _mark(h(q.get("질문", ""))),
-         _mark(_link_ids(h(q.get("답변", "")), view, up)) or comp_badge("미결정")]
-        for q in mine])) if mine else ""
     marks = [l for l in req["lines"] if MARKS[1] in l or MARKS[0] in l]
     und = comp_confirm(mine, view, up)
     if marks:
