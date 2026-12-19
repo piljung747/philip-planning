@@ -1108,24 +1108,37 @@ def _table_rows(body):
     return [r for r in rows if not all(re.fullmatch(r":?-{2,}:?", c) for c in r)]
 
 
-def state_mermaid(body):
-    """정책서 상태 전이 표(현재 상태 · 사건 · 다음 상태)를 그림으로. 표가 그 모양이 아니면 ""."""
+def state_transitions(body):
+    """정책서 상태 전이 표(현재 상태 · 사건 · 다음 상태) → [(현재 상태, [(사건, 다음 상태)])]. 현재 상태가 처음 나온 차례로 묶는다.
+    표가 그 모양이 아니면 빈 목록이다."""
     rows = _table_rows(body)
     if len(rows) < 2 or rows[0][:3] != ["현재 상태", "사건", "다음 상태"]:
-        return ""
-    ids, out = {}, ["flowchart TD"]
-
-    def node(label):
-        if label not in ids:
-            ids[label] = "T%d" % len(ids)
-            out.append("  %s([%s])" % (ids[label], _q(_plain_label(label))))
-        return ids[label]
-
+        return []
+    groups = {}
     for r in rows[1:]:
         if len(r) >= 3 and r[0] and r[2]:
-            a, b = node(r[0]), node(r[2])
-            out.append("  %s -->|%s| %s" % (a, _q(_plain_label(r[1])), b))
-    return "\n".join(out) if len(out) > 1 else ""
+            groups.setdefault(_plain_label(r[0]), []).append((_plain_label(r[1]), _plain_label(r[2])))
+    return list(groups.items())
+
+
+def comp_transitions(groups):
+    """상태가 바뀌는 흐름 — 현재 상태마다 한 묶음이고, 사건마다 한 줄로 다음 상태를 가리킨다. 선과 글자가 겹치지 않게 그림을
+    좌표로 놓지 않고 줄로 놓는다. 글자는 원문 표의 칸 그대로다. 다른 줄의 현재 상태로 다시 나오지 않는 다음 상태는 끝 상태로
+    표시한다 (스펙 0220)."""
+    if not groups:
+        return ""
+    sources = {g for g, _ in groups}
+    out = []
+    for state, moves in groups:
+        lis = "".join(
+            '<li class="pl-tr-move"><span class="pl-tr-ev">%s</span><span class="pl-tr-arrow" aria-hidden="true"></span>'
+            '<span class="pl-tr-state%s">%s</span></li>' % (_mark(h(ev)) if ev else "", "" if to in sources else " pl-tr-state--end", h(to))
+            for ev, to in moves)
+        out.append('<div class="pl-tr-group"><div class="pl-tr-from"><span class="pl-tr-state">%s</span></div>'
+                   '<ul class="pl-tr-moves">%s</ul></div>' % (h(state), lis))
+    return ('<div class="pl-tr" role="group" aria-label="상태가 바뀌는 흐름">%s</div>'
+            '<p class="pl-tr-legend">왼쪽이 지금 상태, 가운데가 일어난 일, 오른쪽이 바뀐 상태다. '
+            '<span class="pl-tr-state pl-tr-state--end">테두리가 굵은 상태</span>는 거기서 끝난다.</p>' % "".join(out))
 
 
 # ── 문서 화면 ──────────────────────────────────────────────────────
@@ -1450,7 +1463,10 @@ def _fn_regions(view, doc, up):
 def _pol_regions(view, doc, up):
     r = {}
     names = view.get("names", {})
-    who = ", ".join('%s %s' % (_id_link(view, f, up), h(names.get(f, ""))) for f in doc["referrers"])
+    # 적용 대상 기능은 이름으로 잇는다. 이름이 없는 문서만 ID 로 보인다 (스펙 0220)
+    pages = {d["id"]: d["page"] for d in view["docs"]}
+    who = ", ".join(('<a href="%s%s">%s</a>' % (up, h(quote(pages[f])), h(names[f]))) if names.get(f) and f in pages
+                    else _id_link(view, f, up) for f in doc["referrers"])
     r["overview"] = comp_summary([
         ("적용 대상 기능", who, "referrers"),
         ("출시 범위", comp_badge(doc.get("scope") or ""))])
@@ -1460,14 +1476,14 @@ def _pol_regions(view, doc, up):
     exc = [strip_dated(l) for l in _sec(doc, "예외")]
     exc_html = "" if _is_none(exc) else _md(exc, view, up)
     states = _sec(doc, "상태 전이")
-    src = state_mermaid(states)
+    moves = state_transitions(states)
     # 주요 제한이 있으면 그것이 사람이 읽는 규칙이고 규칙 전문은 접는다. 없으면 규칙 본문이 그대로 본문이다 (스펙 0217)
     limits = doc.get("limits") or []
     if limits:
         r["limits"] = '<ul class="pl-limits">%s</ul>' % "".join(_limit_li(x["item"], x["text"], ()) for x in limits)
     else:
         r["limits"] = actions + rules
-    r["states"] = comp_diagram(src, "상자는 상태, 화살표 글자는 사건") if src else ""
+    r["states"] = comp_transitions(moves)
     r["undecided"] = comp_marks(doc["marks"], doc)
     more = []
     if numeric:
@@ -1479,7 +1495,7 @@ def _pol_regions(view, doc, up):
     if not _is_none(states):
         more.append(comp_fold("상태 전이 표", _md(states, view, up)))
     r["more"] = "".join(more)
-    return r, bool(src)
+    return r, False
 
 
 def policy_values(doc, view, up):
