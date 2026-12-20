@@ -66,8 +66,8 @@ FIGMA_CSS = (
     # 모바일 화면의 보이는 높이 — 화면 설계 장이 한 장에 들어가게 화면에서 보는 한 권(780)보다 낮다
     ".phone:not(.part) .lo-screen{min-height:660px}"
     ".stage{position:relative}.vcap{margin:0;padding:8px 14px 0;font-size:13px;color:var(--sub)}"
-    ".band{position:absolute;left:0;right:0;height:34px;background:var(--ink);color:#fff;font:600 14px/34px sans-serif;text-align:center}"
-    ".band.up{top:0}.band.down{bottom:0}"
+    ".band{height:34px;margin:0 14px;border-radius:6px;background:var(--ink);color:#fff;font:600 14px/34px sans-serif;text-align:center}"
+    ".band.up{margin-top:6px;margin-bottom:8px}.band.down{margin-top:8px}.win{overflow:hidden}"
     ".divider .in{background:#111827;color:#fff;padding:120px 120px 40px}.divider .in>footer{border-top-color:#374151;color:#9ca3af}"
     ".divider .in>footer b{color:#fff}.dv p.k{margin:0;font-size:26px;color:#9ca3af}.dv h1{margin:8px 0 14px;font-size:68px}"
     ".dv .bar{width:96px;height:5px;background:var(--accent);margin-bottom:44px}.dv dl{display:grid;grid-template-columns:repeat(3,1fr);"
@@ -890,7 +890,7 @@ PAGINATE_JS = r"""(function () {
     if (tb) empty(tb);
     var wins = [{ top: 0, ns: null }];
     if (clip(s, stage)) {
-      var room = stage.clientHeight - frame.offsetTop - BAND * 2 - 8, total = frame.offsetHeight, base = frame.getBoundingClientRect().top;
+      var room = stage.clientHeight - frame.offsetTop - (BAND + 8) * 2 - 18, total = frame.offsetHeight, base = frame.getBoundingClientRect().top;
       var areas = all(frame, '[data-lo-note]').filter(function (e) { return !e.parentNode.closest('[data-lo-note]'); }).map(function (e) {
         var r = e.getBoundingClientRect(); return { n: e.getAttribute('data-lo-note'), top: r.top - base, bottom: r.bottom - base };
       }).sort(function (x, y) { return x.top - y.top; });
@@ -900,16 +900,20 @@ PAGINATE_JS = r"""(function () {
         if (ar.bottom > w.top + room && ar.top > w.top + 40) { w = { top: Math.max(0, ar.top - 16), ns: [] }; wins.push(w); }
         w.ns.push(ar.n);
       });
-      var end = wins[wins.length - 1];
-      end.top = Math.max(wins.length > 1 ? wins[wins.length - 2].top + 40 : 0, Math.min(end.top, total - room));
+      // 창의 높이는 다음 창이 시작하는 자리까지다. 잘린 영역이 띠 아래로 비치지 않게 창 밖은 보이지 않는다
+      wins.forEach(function (w, i) { w.h = Math.min(room, (i < wins.length - 1 ? wins[i + 1].top : total) - w.top); });
     }
     function place(x, i) {
       if (wins.length < 2) return;
       var st = x.querySelector('.stage'), f = st.querySelector('.phone, .pcframe');
-      f.style.marginTop = Math.round((i ? BAND + 8 : 0) - wins[i].top) + 'px';
+      // 띠는 화면을 덮지 않고 창의 위아래에 제 자리를 차지한다 (요청자 2026-12-20)
+      var win = f.parentNode.classList.contains('win') ? f.parentNode : null;
+      if (!win) { win = document.createElement('div'); win.className = 'win'; f.parentNode.insertBefore(win, f); win.appendChild(f); }
+      win.style.height = Math.round(wins[i].h) + 'px';
+      f.style.marginTop = Math.round(-wins[i].top) + 'px';
       [['up', i > 0, '이전 장에서 계속 ↑'], ['down', i < wins.length - 1, '다음 장에 계속 ↓']].forEach(function (b) {
         if (!b[1]) return;
-        var el = document.createElement('div'); el.className = 'band ' + b[0]; el.textContent = b[2]; st.appendChild(el);
+        var el = document.createElement('div'); el.className = 'band ' + b[0]; el.textContent = b[2]; st.insertBefore(el, b[0] === 'up' ? win : win.nextSibling);
       });
     }
     var pages = [], cur = s, blank = null;
