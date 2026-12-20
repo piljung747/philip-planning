@@ -42,7 +42,8 @@ COMMON_GROUP = "공통 정의"
 ENTRY_KIND = "진입"      # 화면 상태 표의 종류 — 그 화면에 들어왔을 때의 상태다
 INPUT_RULES = "공통 입력 규칙"   # 화면 구조 문서의 절 이름이자 공통 정의의 장 이름 (스펙 0229)
 COMMON_MIN = 2          # 이 수 이상의 화면에 같은 이름으로 있는 상태를 공통 상태로 싣는다
-REF_RX = re.compile(r"\s*\((?:답변 )?Q-\d{2,3}[^)]*\)|\s*\((?:FN|POL|REQ)-\d{3}[^)]*\)|`")
+# UI 결정 번호(UI-03)와 결정 기록 번호(DR-02)도 문서를 맞춰 보는 번호라 뺀다 (스펙 0231)
+REF_RX = re.compile(r"\s*\((?:답변 )?Q-\d{2,3}[^)]*\)|\s*\((?:FN|POL|REQ)-\d{3}[^)]*\)|\s*\((?:UI|DR)-\d{2,3}\)|\s*(?<![A-Za-z])(?:UI|DR)-\d{2,3}|`")
 TBD_RX = re.compile(r"\[미결정(?::\s*([^\]]+))?\]")
 POL_PAGE_WEIGHT = 22    # 한 장에 싣는 규칙 줄 수의 어림 — 넘으면 다음 정책은 새 장이다
 FLOW_TOOLS = (("out", "−", "축소"), ("in", "+", "확대"), ("fit", "맞춤", ""), ("full", "전체 화면", ""))
@@ -480,11 +481,9 @@ class Book:
         return out
 
     def _moved(self, items):
-        """옮길 장의 설명 항목 — 이동 항목에 도착 화면의 ID 를 붙인다. Figma 에서 그 ID 에 그 화면으로 가는 링크를 건다.
+        """설명 항목 — 이동 항목에 도착 화면의 ID 를 붙인다. Figma 에서 그 ID 에 그 화면으로 가는 링크를 건다.
         이동 ID(MV-17)는 문서를 맞춰 보는 번호라 읽는 사람에게 뜻이 없다. 이동 항목에서는 빼고, 다른 항목에서는 도착 화면의 ID 로
-        바꾼다 (요청자 2026-12-20)."""
-        if not self.export:
-            return items
+        바꾼다. 화면에서 보는 한 권도 같다 (요청자 2026-12-20, 스펙 0231)."""
         out = []
         for k, v in items:
             if k == "이동":
@@ -559,7 +558,7 @@ class Book:
         for k, v in self.gone("note", {(sid, p) for p in paths.values()}, lambda k: k[0] == sid):
             count["del"] = count.get("del", 0) + 1
             rows.append(('<tr class="gone"><td><span class="no c-del">−</span></td><td><b>%s</b></td><td>%s</td></tr>' % (
-                h(k[1].split("/")[-1]), h(" ".join([_clean(v[0])] + [_clean(val) for _, val in v[1]]).strip())), False))
+                h(k[1].split("/")[-1]), h(" ".join([_clean(v[0])] + [_clean(val) for _, val in self._moved(v[1])]).strip())), False))
         return rows, count
 
     def _frame(self, variant, ctx, dev, only=None):
@@ -604,6 +603,7 @@ class Book:
     def screens(self):
         if self.export:
             return self._screens_export()
+        self._common()      # 화면에서 보는 한 권에도 공통 정의를 싣는다 (스펙 0231)
         for sid, (dev, base, others, lay) in self.design.items():
             scr = self.scrs[sid]
             ctx = rp._layout_ctx(scr)
@@ -941,13 +941,23 @@ PAGINATE_JS = r"""(function () {
         host.insertBefore(el, c[3]);
       });
     }
-    var fold = null, scr0 = frame.matches('.phone:not(.part)') && tall(s) ? frame.querySelector('.lo-screen') : null;
+    var fold = null, scr0 = tall(s) ? frame.querySelector('.lo-screen') : null;
     if (scr0) {
-      var host = scr0.children.length === 1 && scr0.firstElementChild.classList.contains('lo-area') ? scr0.firstElementChild : scr0;
-      var kids = [].slice.call(host.children).filter(function (e) { return getComputedStyle(e).position !== 'absolute'; });
-      while (kids.length && kids[0].getAttribute('data-area') === '상단') kids.shift();
-      while (kids.length && kids[kids.length - 1].matches('.lo-a-sticky, .lo-menu')) kids.pop();
       function flow(e) { return [].slice.call(e.children).filter(function (c) { return getComputedStyle(c).position !== 'absolute'; }); }
+      // 폰은 짧은 화면의 폰과 같은 높이다. PC 화면과 일부만 그린 화면은 정해진 높이가 없어 장에 들어가는 높이까지다 (스펙 0231)
+      var fit = Math.max(240, scr0.offsetHeight - over(s) - 2), low = parseFloat(getComputedStyle(scr0).minHeight) || 0;
+      var P = frame.matches('.phone:not(.part)') && low ? Math.min(low, fit) : fit;
+      // 장의 머리가 길어 폰이 제 높이로도 넘치면 그 장의 폰만 들어가는 높이로 낮춘다. 틀째로 자르지 않는다
+      if (P < low) scr0.style.minHeight = P + 'px';
+      var host = scr0.children.length === 1 && scr0.firstElementChild.classList.contains('lo-area') ? scr0.firstElementChild : scr0, kids;
+      for (;;) {
+        kids = flow(host);
+        while (kids.length && kids[0].getAttribute('data-area') === '상단') kids.shift();
+        while (kids.length && kids[kids.length - 1].matches('.lo-a-sticky, .lo-menu')) kids.pop();
+        // 옆으로 나란한 영역(옆 메뉴와 본문)은 넘기는 단위가 아니다. 가장 긴 것의 안을 넘기고 나머지는 장마다 그대로 둔다
+        if (kids.length < 2 || kids[1].getBoundingClientRect().top >= kids[0].getBoundingClientRect().bottom - 1) break;
+        host = kids.slice().sort(function (p, q) { return q.offsetHeight - p.offsetHeight; })[0];
+      }
       function seenIn(q, k, seen) {
         var out = all(frame, q).filter(function (e) { return e.offsetParent !== null; }).map(function (e) { return e.getAttribute(k); })
           .filter(function (n) { return !seen[n]; });
@@ -955,7 +965,7 @@ PAGINATE_JS = r"""(function () {
         return out;
       }
       if (kids.length) {
-        var P = parseFloat(getComputedStyle(scr0).minHeight) || scr0.offsetHeight, us = kids.slice();
+        var us = kids.slice();
         if (host !== scr0) host.setAttribute('data-u-host', '');
         kids.forEach(function (e) { e.setAttribute('data-u-body', ''); });
         us.forEach(function (e, k) { e.setAttribute('data-u', k); });

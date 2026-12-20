@@ -1,5 +1,5 @@
 # harness-manifest v1 — install.sh 가 기록·판독한다. 손으로 고치지 않는다.
-# rev=68431e35 stack=planning date=2026-12-20
+# rev=15d07a4c stack=planning date=2026-12-20
 87af3baee230d4b1f40d6659cfd1889c70834f71  .claude/agents/feasibility-reviewer.md
 58914c879e76d98b25f8ea389e31fd2cc15cd4a4  .claude/agents/requirements-analyst.md
 84f4f70f0418cbe4d537560099a2a0f9724db2df  .claude/agents/service-planner.md
@@ -95,7 +95,7 @@ d68be6d80f93ffa49b52d05fb2d47aa1a9e34985  .harness/core/devdocs/release.py
 cde3e429d7b3006d615244b92deaca9c0c3aa804  .harness/core/devdocs/render.py
 3f1a93129a3b1bcfdd4075811e810266749d9be8  .harness/core/devdocs/render_architecture.py
 7e053141bbf7c2d1cd042915d05242d2fd2d9612  .harness/core/devdocs/render_batch.py
-c94b28cbf5b71001786c73198c31f44c901441a1  .harness/core/devdocs/render_book.py
+d84fc22716fae55331a351bb56594e7698d13902  .harness/core/devdocs/render_book.py
 9c8fd28ab824766134c3394fb9cb73a5cd2455bc  .harness/core/devdocs/render_envconfig.py
 d6a28d83732e294d7ddfb75f496e29542e166a41  .harness/core/devdocs/render_erd.py
 5275a4f2d4b0f2406aa217569861751c3a196018  .harness/core/devdocs/render_external.py
