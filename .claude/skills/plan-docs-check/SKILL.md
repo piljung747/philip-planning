@@ -18,7 +18,8 @@ bash .claude/skills/plan-docs-check/scripts/plan-docs-check.sh . --handoff=FN-00
 bash .claude/skills/plan-docs-check/scripts/plan-docs-check.sh . --fingerprint=POL-001
 bash .claude/skills/plan-docs-check/scripts/plan-docs-check.sh . --impact=POL-001
 bash .claude/skills/plan-docs-check/scripts/plan-docs-check.sh . --render        # 문서 검증 + HTML (_workspace/planning-docs/index.html 이 기획서 한 권이다)
-bash .claude/skills/plan-docs-check/scripts/plan-docs-check.sh . --book-archive  # 판(승인 대장을 바꾼 커밋)마다 한 권을 docs/planning-book/ 에 보관한다. 커밋은 사람이 한다
+bash .claude/skills/plan-docs-check/scripts/plan-docs-check.sh . --book-archive  # 판(승인 대장이나 판 기록을 바꾼 커밋)마다 한 권을 docs/planning-book/ 에 보관한다. 커밋은 사람이 한다
+bash .claude/skills/plan-docs-check/scripts/plan-docs-check.sh . --edition="설정 화면을 나눴다"  # 화면 문서만 고쳤을 때 판을 올린다. docs/planning/editions.md 에 한 줄을 더한다. 커밋하면 새 판이다 (스펙 0232)
 bash .claude/skills/plan-docs-check/scripts/plan-docs-check.sh . --render --figma  # 한 권을 Figma 로 옮길 묶음도 _workspace/planning-docs/figma/ 에 만든다. 결과물이 Figma 인 저장소는 --figma 없이도 만든다 (스펙 0227 · 0228)
 # 셸은 런처다. bash 가 없는 환경에서는 엔진을 직접 부른다: ./harness plan-docs-check . (Windows: harness.cmd plan-docs-check .)
 ```

@@ -58,6 +58,7 @@
 | 화면 정의서 | `docs/planning/screens/SCR-001-<이름>.md` |
 | 용어 정의서 | `docs/planning/glossary/GLS-001-<이름>.md` |
 | 보관한 기획서 한 권 | `docs/planning-book/v1.html` (판마다 하나. `--book-archive` 가 만들고 사람이 커밋한다) |
+| 판 기록 | `docs/planning/editions.md` (승인 없이 올린 판의 날짜와 사유. `--edition="사유"` 가 행을 더하고 사람이 커밋한다) |
 
 - `docs/planning/` 은 대상 소유다. 하네스 설치·갱신·무결성 대조는 이 디렉토리 안의 파일을 읽지도 쓰지도 않는다.
 - 파일 하나에는 ID 하나만 둔다. 파일 이름은 ID 로 시작한다.

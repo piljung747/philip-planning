@@ -277,16 +277,16 @@ class Book:
             "".join("<div><dt>%s</dt><dd>%s</dd></div>" % (h(k), h(v)) for k, v in facts if v)), cls="is-cover")
 
     def history(self):
-        """개정 이력 — 판마다 한 줄이다. 판은 승인 대장을 바꾼 커밋 하나다 (스펙 0225 · ADR h0183 결정 4)."""
+        """개정 이력 — 판마다 한 줄이다. 판은 승인 대장이나 판 기록을 바꾼 커밋 하나다 (스펙 0225 · 0232 · ADR h0183 결정 4)."""
         rows = self.edition.get("history") or []
         if not rows:
             return
         body = "".join("<tr><td><b>%s</b></td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
-            h(r["label"]), h(r.get("date", "")), h(", ".join(r.get("ids", [])) or r.get("note", "") or "-"), h(", ".join(r.get("who", [])) or "-"))
+            h(r["label"]), h(r.get("date", "")), h(" · ".join(x for x in (", ".join(r.get("ids", [])), r.get("note", "")) if x) or "-"), h(", ".join(r.get("who", [])) or "-"))
             for r in rows)
         self.slide("개정 이력", "개정 이력",
-                   '<table class="t hist"><thead><tr><th>판</th><th>날짜</th><th>승인한 문서</th><th>승인자</th></tr></thead>'
-                   '<tbody>%s</tbody></table><p class="note">한 판은 승인 대장을 바꾼 커밋 하나다.</p>' % body,
+                   '<table class="t hist"><thead><tr><th>판</th><th>날짜</th><th>승인한 문서나 사유</th><th>승인자</th></tr></thead>'
+                   '<tbody>%s</tbody></table><p class="note">한 판은 승인 대장이나 판 기록을 바꾼 커밋 하나다.</p>' % body,
                    right="지금 보는 판 " + h(self.edition.get("label", "")))
 
     def overview(self):
@@ -823,11 +823,12 @@ def _edition_nav(b):
 def archive_index(name, history, css):
     """보관 폴더의 판 목록 — 판마다 한 줄이고 그 판의 한 권으로 간다. 실행할 때마다 다시 만든다 (스펙 0225)."""
     rows = "".join('<tr><td><a href="%s.html"><b>%s</b></a></td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
-        h(r["label"]), h(r["label"]), h(r.get("date", "")), h(", ".join(r.get("ids", [])) or "-"), h(", ".join(r.get("who", [])) or "-"))
+        h(r["label"]), h(r["label"]), h(r.get("date", "")),
+        h(" · ".join(x for x in (", ".join(r.get("ids", [])), r.get("note", "")) if x) or "-"), h(", ".join(r.get("who", [])) or "-"))
         for r in history)
     return ('<!doctype html>\n<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             '<title>%s 기획서 — 판 목록</title><style>%s .list{max-width:1100px;margin:40px auto;padding:32px;background:#fff}</style></head>'
-            '<body><div class="list"><h2>%s 기획서 — 판 목록</h2><table class="t hist"><thead><tr><th>판</th><th>날짜</th><th>승인한 문서</th>'
+            '<body><div class="list"><h2>%s 기획서 — 판 목록</h2><table class="t hist"><thead><tr><th>판</th><th>날짜</th><th>승인한 문서나 사유</th>'
             '<th>승인자</th></tr></thead><tbody>%s</tbody></table></div></body></html>\n' % (h(name), css, h(name), rows))
 
 

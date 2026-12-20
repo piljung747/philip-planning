@@ -1,5 +1,5 @@
 # harness-manifest v1 — install.sh 가 기록·판독한다. 손으로 고치지 않는다.
-# rev=15d07a4c stack=planning date=2026-12-20
+# rev=0a42a9e9 stack=planning date=2026-12-20
 87af3baee230d4b1f40d6659cfd1889c70834f71  .claude/agents/feasibility-reviewer.md
 58914c879e76d98b25f8ea389e31fd2cc15cd4a4  .claude/agents/requirements-analyst.md
 84f4f70f0418cbe4d537560099a2a0f9724db2df  .claude/agents/service-planner.md
@@ -22,7 +22,7 @@ b122b2cef7f311958417e425527da3553482cea5  .claude/skills/harness-report/SKILL.md
 fb701abee42af57a6bc1fd7240131f9773bcb701  .claude/skills/integrity-check/SKILL.md
 6a7a693ce5761434cceb17fd089431092f1ffa91  .claude/skills/integrity-check/scripts/integrity-check.sh
 02fda1079184ee5640c6e8bc4f94ad3081312eef  .claude/skills/link-dev/SKILL.md
-206a6b2d77df8a6263120ddc10ba18bae51faee2  .claude/skills/plan-docs-check/SKILL.md
+74360c7117a94108fbcec35d3880d64cbc168819  .claude/skills/plan-docs-check/SKILL.md
 391d82f054003bde641f144223f0912b45e7b71d  .claude/skills/plan-docs-check/assets/book.css
 27440f36b860bd9416e1b87fca54dda38d458da0  .claude/skills/plan-docs-check/assets/book.js
 0fb0a55d890bf4f66501a2837e6718962286733b  .claude/skills/plan-docs-check/assets/planning.css
@@ -46,7 +46,7 @@ b5fe57b18e4a33a4d6e485b57124d4bfc1681b4b  .harness/commands/info.py
 b40a13c2449217ce36d017a9198ded3b5e8988c3  .harness/commands/install.py
 2f05068efdf3813d387741497e35b79d868a4be5  .harness/commands/integrity_check.py
 d3bd5c86d5cb4eff97fc9f354a0d434a1023c978  .harness/commands/link_dev.py
-168859bff4d0585626bc3cf332000fc26d0783e9  .harness/commands/plan_docs_check.py
+2e8946d89df09f44762db451fed6220c2775db29  .harness/commands/plan_docs_check.py
 b28214ef889e769aff767a04557fc6cdaad1f983  .harness/commands/prose_check.py
 d73ad4b236c1e9131db2ea969a0f3b0850dd261e  .harness/commands/telemetry.py
 5ff3f4daa51edce6e7d1ec6decd73aa4cefc90bc  .harness/commands/update.py
@@ -95,7 +95,7 @@ d68be6d80f93ffa49b52d05fb2d47aa1a9e34985  .harness/core/devdocs/release.py
 cde3e429d7b3006d615244b92deaca9c0c3aa804  .harness/core/devdocs/render.py
 3f1a93129a3b1bcfdd4075811e810266749d9be8  .harness/core/devdocs/render_architecture.py
 7e053141bbf7c2d1cd042915d05242d2fd2d9612  .harness/core/devdocs/render_batch.py
-d84fc22716fae55331a351bb56594e7698d13902  .harness/core/devdocs/render_book.py
+b09c668c4fe666791090a74dcd03464485f1d326  .harness/core/devdocs/render_book.py
 9c8fd28ab824766134c3394fb9cb73a5cd2455bc  .harness/core/devdocs/render_envconfig.py
 d6a28d83732e294d7ddfb75f496e29542e166a41  .harness/core/devdocs/render_erd.py
 5275a4f2d4b0f2406aa217569861751c3a196018  .harness/core/devdocs/render_external.py
@@ -169,9 +169,9 @@ cc9a683cc97af34876abf01630ca494fa2311e10  AGENTS.md
 69fcd4b5017c5ea6ab33e540048fc14cf620f634  claude_docs/conventions/compliance.md
 8e81728aaa1ef9efa0bfad3465977ef6fa1c3418  claude_docs/conventions/explain.md
 0048a24107a158033b0315909635234a21836c3f  claude_docs/conventions/planning-decisions.md
-0a677098b8565e1387d7a41e6217c55c7474a782  claude_docs/conventions/planning-docs.md
+6756815c032a075d569aef2f36498df20528c4c1  claude_docs/conventions/planning-docs.md
 8212d9239d4beb340e51380d57e9e5fe3364a176  claude_docs/conventions/planning-flow.md
-4044780fbee2005448bb4c4c4931f2bfbde646fe  claude_docs/conventions/planning-html.md
+d3a4a6d7adf2ede8c5dd0cb37243eae7ed0447d9  claude_docs/conventions/planning-html.md
 bee12680f95232f766a851eaf78ba51dbd254a82  claude_docs/conventions/planning-screen-map.md
 38b121222f80960a18f7bd228aeefbcb6e04f672  claude_docs/conventions/planning-screens.md
 26ee658f0c87faaf05dbe6eac20e20139d7bc42a  claude_docs/conventions/prose.md

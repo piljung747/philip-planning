@@ -1,6 +1,6 @@
 """`harness plan-docs-check` — 기획 문서(기능 정의서·정책서·검토서·승인 대장)를 판정한다 (스펙 0088·0090 · ADR 0086·0088).
 
-사용법: plan-docs-check [<대상>] [--handoff[=FN-001,FN-002]] [--fingerprint=<ID>] [--impact=<ID>] [--render] [--book-archive] [--json=<파일>]
+사용법: plan-docs-check [<대상>] [--handoff[=FN-001,FN-002]] [--fingerprint=<ID>] [--impact=<ID>] [--render] [--book-archive] [--edition=<사유>] [--json=<파일>]
   (기본)          문서 검증 — 형태만 본다. [가설]·[미결정]·승인되지 않은 문서는 FAIL 이 아니다 (D1~D12)
   --handoff       인계 검증 — 문서 검증 위에 대상 기능과 참조 정책의 승인·미결정·가설, 기술 검토서와 비기능 요구서를 본다 (H1~H8).
                   기능 ID 를 주지 않으면 폐기가 아닌 기능 전부가 대상이다
@@ -8,8 +8,10 @@
   --impact        정책 ID·요구사항 ID 를 참조하는 기능과 각 기능의 계산 상태를 출력한다
   --render        문서 검증을 하고 사람이 읽는 HTML 을 _workspace/planning-docs/ 에 만든다 (스펙 0089 · ADR 0087).
                   문서 검증이 FAIL 이어도 HTML 은 만들고 exit 1 이다. 인계 판정 실패는 화면에만 싣는다
-  --book-archive  판(승인 대장을 바꾼 커밋)마다 기획서 한 권을 docs/planning-book/ 에 보관한다. 이미 있는 판은 다시 만들지 않는다
+  --book-archive  판(승인 대장이나 판 기록을 바꾼 커밋)마다 기획서 한 권을 docs/planning-book/ 에 보관한다. 이미 있는 판은 다시 만들지 않는다
                   (스펙 0225 · ADR h0183 결정 5). 보관 파일을 커밋하는 것은 사람이다
+  --edition=사유  승인 없이 판을 올린다. docs/planning/editions.md 에 날짜와 사유를 한 줄 더한다. 커밋하면 새 판이다
+                  (스펙 0232). 다시 승인해야 하는 문서가 있거나 마지막 판 뒤에 바뀐 것이 없으면 exit 1 이다
 
 종료 코드: 0 통과 / 1 FAIL / 2 미실행 (docs/planning/ 없음, 인계 검증에서 git HEAD 를 못 읽음, 렌더 셸 자산 없음)
 
@@ -50,6 +52,9 @@ HELP = "기획 문서 판정 — 문서 검증(D1~D12)·--handoff 인계 검증(
 
 PLAN_DIR = "docs/planning"
 APPROVALS = "approvals.md"
+EDITIONS = "editions.md"        # 판 기록 — 승인 없이 올린 판의 날짜와 사유 (스펙 0232)
+EDITIONS_HEAD = ("# 판 기록\n\n승인 대장을 바꾸지 않고 올린 판을 적는다. `plan-docs-check --edition=\"사유\"` 가 행을 더하고, "
+                 "그 행을 커밋하면 그 커밋이 새 판이다.\n\n| 날짜 | 사유 |\n|---|---|\n")
 
 FEATURE_SECTIONS = ["기능 ID", "기능명", "기능 설명", "업무 영역", "상태", "근거 요구", "사용자와 권한", "진입 조건", "기본 흐름", "예외 흐름",
                     "흐름 요약", "핵심 제한", "화면", "입력 항목", "입력 검증 규칙", "처리 결과", "출력 항목", "완료 조건", "참조 정책 ID", "미결정 사항"]
@@ -335,6 +340,8 @@ def register(sub, common):
                    help="--render 와 함께 쓴다. 한 권을 Figma 로 옮길 묶음을 %s/%s/ 에 만든다" % (RENDER_DIR, FIGMA_DIR))
     p.add_argument("--book-archive", action="store_true", dest="book_archive",
                    help="판마다 기획서 한 권을 %s/ 에 보관한다" % BOOK_ARCHIVE_DIR)
+    p.add_argument("--edition", metavar="사유", default=None,
+                   help="승인 없이 판을 올린다 — %s/%s 에 날짜와 사유를 한 줄 더한다. 커밋하면 새 판이다" % (PLAN_DIR, EDITIONS))
     p.add_argument("--json", metavar="파일", default="", dest="json_out", help="판정 결과 JSON 출력 경로")
     return p
 
@@ -3063,7 +3070,7 @@ def gate(args):
     # --render 는 출력 디렉토리 밖에 쓰지 않는다는 계약이 있다 (원본 저장소를 건드리지 않는다).
     # 장부도 그 밖의 쓰기라서, 렌더 실행은 남기지 않는다. 지문·영향 조회는 판정이 아니다
     if (args.fingerprint or args.impact or getattr(args, "render", False) or getattr(args, "figma", False)
-            or getattr(args, "book_archive", False)):
+            or getattr(args, "book_archive", False) or getattr(args, "edition", None) is not None):
         return None
     return "plan-docs-check", args.target
 
@@ -3076,7 +3083,8 @@ def run(args):
     want_figma = bool(getattr(args, "figma", False))     # --figma 는 --render 를 겸한다 (스펙 0227)
     modes = [m for m, on in (("handoff", args.handoff is not None), ("fingerprint", bool(args.fingerprint)),
                              ("impact", bool(args.impact)), ("render", bool(getattr(args, "render", False)) or want_figma),
-                             ("book-archive", bool(getattr(args, "book_archive", False)))) if on]
+                             ("book-archive", bool(getattr(args, "book_archive", False))),
+                             ("edition", getattr(args, "edition", None) is not None)) if on]
     mode = modes[0] if modes else "docs"
 
     def skip(reason):
@@ -3085,7 +3093,7 @@ def run(args):
         return EXIT_ENVIRONMENT
 
     if len(modes) > 1:
-        return skip("--handoff·--fingerprint·--impact·--render·--book-archive 는 하나만 준다 (받은 것: %s)"
+        return skip("--handoff·--fingerprint·--impact·--render·--book-archive·--edition 은 하나만 준다 (받은 것: %s)"
                     % ", ".join("--" + m for m in modes))
     if not root.is_dir():
         return skip("대상 디렉토리 없음 — %s" % args.target)
@@ -3095,6 +3103,8 @@ def run(args):
 
     if getattr(args, "book_archive", False):
         return book_archive(root, judge, skip)
+    if getattr(args, "edition", None) is not None:
+        return add_edition(root, judge, args.edition, skip)
 
     if args.fingerprint:
         d = judge.by_id.get(args.fingerprint)
@@ -3187,15 +3197,26 @@ def _git(root, *a, text=True):
         return None
 
 
-def editions(root):
-    """판 [{label, sha, date, ids, who}] — 승인 대장을 바꾼 커밋 하나가 한 판이고 가장 오래된 것이 v1 이다.
+def edition_rows(text):
+    """판 기록의 행 [(날짜, 사유)]. 머리와 구분 줄은 뺀다."""
+    rows = []
+    for l in (text or "").splitlines():
+        c = [x.strip() for x in l.strip().strip("|").split("|")] if l.strip().startswith("|") else []
+        if len(c) >= 2 and re.match(r"\d{4}-\d{2}-\d{2}$", c[0]):
+            rows.append((c[0], c[1]))
+    return rows
 
-    ids 는 그 판의 대장에서 앞 판에 없거나 지문이 달라진 행의 ID, who 는 그 행들의 승인자다."""
-    rel = "%s/%s" % (PLAN_DIR, APPROVALS)
-    r = _git(root, "log", "--reverse", "--date=short", "--format=%H%x09%ad", "--", rel)
+
+def editions(root):
+    """판 [{label, sha, date, ids, who, note}] — 승인 대장이나 판 기록을 바꾼 커밋 하나가 한 판이고 가장 오래된 것이 v1 이다.
+
+    ids 는 그 판의 대장에서 앞 판에 없거나 지문이 달라진 행의 ID, who 는 그 행들의 승인자다. note 는 그 커밋이 판 기록에
+    더한 사유다 (스펙 0232)."""
+    rel, erel = "%s/%s" % (PLAN_DIR, APPROVALS), "%s/%s" % (PLAN_DIR, EDITIONS)
+    r = _git(root, "log", "--reverse", "--date=short", "--format=%H%x09%ad", "--", rel, erel)
     if r is None or r.returncode:
         return []
-    out, prev = [], {}
+    out, prev, said = [], {}, 0
     for line in [l for l in r.stdout.splitlines() if "\t" in l]:
         sha, date = line.split("\t", 1)
         shown = _git(root, "show", "%s:./%s" % (sha, rel))
@@ -3206,10 +3227,48 @@ def editions(root):
                 if len(c) >= 3 and c[0]:
                     rows.setdefault(c[0], (c[1], c[2]))
         ids = [k for k, v in rows.items() if prev.get(k, ("",))[0] != v[0]]
+        noted = _git(root, "show", "%s:./%s" % (sha, erel))
+        why = edition_rows(noted.stdout) if noted is not None and noted.returncode == 0 else []
         out.append({"label": "v%d" % (len(out) + 1), "sha": sha, "date": date, "ids": ids,
-                    "who": list(dict.fromkeys(rows[k][1] for k in ids if rows[k][1]))})
-        prev = rows
+                    "who": list(dict.fromkeys(rows[k][1] for k in ids if rows[k][1])),
+                    "note": " / ".join(x[1] for x in why[said:])})
+        prev, said = rows, max(said, len(why))
     return out
+
+
+def add_edition(root, judge, reason, skip):
+    """승인 없이 판을 올린다 — 판 기록에 한 줄을 더한다. 커밋은 사람이 한다 (스펙 0232).
+
+    승인한 문서의 규범 절이 바뀌어 다시 승인해야 하는 문서가 있으면 막는다. 그 문서는 다시 승인하면 그 커밋이 판이 된다."""
+    if not judge.head_ok:
+        return skip("%s — 판은 git 의 커밋으로 센다" % judge.head_why)
+    reason = re.sub(r"\s+", " ", reason or "").strip()
+    rel = "%s/%s" % (PLAN_DIR, EDITIONS)
+    print("== 판 올리기: %s ==" % root.name)
+
+    def fail(msg):
+        print("  FAIL  %s" % msg)
+        return EXIT_FAILURE
+    if not reason or "|" in reason:
+        return fail("사유가 비었거나 `|` 가 들어 있다 — `--edition=\"설정 화면을 나눴다\"` 처럼 한 줄로 쓴다")
+    stale = [d.id for d in judge.docs if judge.status(d) == REREVIEW]
+    if stale:
+        return fail("다시 승인해야 하는 문서가 있다 (%s) — 승인 대장을 고쳐 커밋하면 그 커밋이 새 판이다" % ", ".join(stale))
+    st = _git(root, "status", "--porcelain", "--", rel)
+    if st is None or st.stdout.strip():
+        return fail("%s 에 커밋하지 않은 행이 있다 — 먼저 커밋한다" % rel)
+    eds = editions(root)
+    if eds and not working_changed(root, eds[-1]["sha"]):
+        return fail("마지막 판(%s) 뒤에 바뀐 기획 문서가 없다" % eds[-1]["label"])
+    path = root / PLAN_DIR / EDITIONS
+    try:
+        text = path.read_text(encoding="utf-8") if path.is_file() else EDITIONS_HEAD
+        path.write_text(text.rstrip("\n") + "\n| %s | %s |\n" % (datetime.date.today().isoformat(), reason), encoding="utf-8", newline="\n")
+    except OSError as e:
+        return skip("판 기록에 쓰지 못했다 — %s" % e)
+    print("  적음  %s — %s" % (rel, reason))
+    print("== 결과: 이 줄을 기획 문서와 함께 커밋하면 그 커밋이 v%d 이다 — 커밋하는 것은 사람이다 ==" % (len(eds) + 1))
+    return EXIT_OK
 
 
 def working_changed(root, sha):
@@ -3240,7 +3299,7 @@ def view_at(root, sha):
 
 
 def _history(eds):
-    return [{k: e[k] for k in ("label", "date", "ids", "who")} for e in reversed(eds)]
+    return [{k: e.get(k, "") for k in ("label", "date", "ids", "who", "note")} for e in reversed(eds)]
 
 
 def _book_html(view, assets, prev, edition):
@@ -3281,7 +3340,7 @@ def book_archive(root, judge, skip):
     eds = editions(root)
     print("== 기획서 한 권 보관: %s (판 %d개) ==" % (root.name, len(eds)))
     if not eds:
-        print("  판이 없다 — 승인 대장(%s/%s)을 바꾼 커밋이 없다" % (PLAN_DIR, APPROVALS))
+        print("  판이 없다 — 승인 대장(%s/%s)이나 판 기록(%s/%s)을 바꾼 커밋이 없다" % (PLAN_DIR, APPROVALS, PLAN_DIR, EDITIONS))
         return EXIT_OK
     out = root / BOOK_ARCHIVE_DIR
     views = {}
