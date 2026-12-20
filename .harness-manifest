@@ -1,8 +1,8 @@
 # harness-manifest v1 — install.sh 가 기록·판독한다. 손으로 고치지 않는다.
-# rev=6a00f845 stack=planning date=2026-12-19
+# rev=94277d06 stack=planning date=2026-12-20
 87af3baee230d4b1f40d6659cfd1889c70834f71  .claude/agents/feasibility-reviewer.md
 58914c879e76d98b25f8ea389e31fd2cc15cd4a4  .claude/agents/requirements-analyst.md
-ea57f4138aca74ee2632325decfa325926ec4c3e  .claude/agents/service-planner.md
+033e96a3cff20265a26026005f211351c2792463  .claude/agents/service-planner.md
 fecf36a73f5c08b87031fff37682910100678d64  .claude/commands/graph-check.md
 ed002d2c2761db91688f6a8b5b3a46127877156a  .claude/commands/harness-report.md
 0be98ba4966e9de29877e13e7fbce33880ff3f0a  .claude/commands/harness-update.md
@@ -22,12 +22,15 @@ b122b2cef7f311958417e425527da3553482cea5  .claude/skills/harness-report/SKILL.md
 fb701abee42af57a6bc1fd7240131f9773bcb701  .claude/skills/integrity-check/SKILL.md
 6a7a693ce5761434cceb17fd089431092f1ffa91  .claude/skills/integrity-check/scripts/integrity-check.sh
 02fda1079184ee5640c6e8bc4f94ad3081312eef  .claude/skills/link-dev/SKILL.md
-2f354ed34155a127b48274ec7b3cdbb07737da6f  .claude/skills/plan-docs-check/SKILL.md
-bbc08a9e2e24b90ce36b2ada79577c6ff1c2f1ef  .claude/skills/plan-docs-check/assets/planning.css
+206a6b2d77df8a6263120ddc10ba18bae51faee2  .claude/skills/plan-docs-check/SKILL.md
+391d82f054003bde641f144223f0912b45e7b71d  .claude/skills/plan-docs-check/assets/book.css
+27440f36b860bd9416e1b87fca54dda38d458da0  .claude/skills/plan-docs-check/assets/book.js
+0fb0a55d890bf4f66501a2837e6718962286733b  .claude/skills/plan-docs-check/assets/planning.css
 84009165daa3c71381f368613ebc00a5de096494  .claude/skills/plan-docs-check/assets/planning.js
 3fc34b9b6ed21b59ddac804b37c356d7effbd731  .claude/skills/plan-docs-check/references/flow-examples.md
 f6ffe278dbfd24ed0c0562ac5f1118740fc5d0d0  .claude/skills/plan-docs-check/scripts/plan-docs-check.sh
 85c8ab3016d79d8a7b1a0d13be819a5f2a0c5604  .claude/skills/plan-docs-check/templates/feature.md
+ef95ea2253820947f5e1cfed36565d8e0ebee749  .claude/skills/plan-docs-check/templates/glossary.md
 52435afed5ce2a65f429465471e4f592607256cb  .claude/skills/plan-docs-check/templates/map.md
 1d2de9403cefba8d379f12e3e843910957fe3dcc  .claude/skills/plan-docs-check/templates/nonfunctional.md
 ac885366d637ef302a2508cfceb8322cc310ee73  .claude/skills/plan-docs-check/templates/policy.md
@@ -36,13 +39,14 @@ ac885366d637ef302a2508cfceb8322cc310ee73  .claude/skills/plan-docs-check/templat
 b25a18973367b40bcfe6e3efadee001ec5cf4b16  .claude/skills/plan-docs-check/templates/screen.md
 4e2ecba7e3de44f6701ac55f4c792f58714ca73f  .claude/skills/plan-docs-check/templates/tech-review.md
 066c45ae8d056c5563e4da2b46ab15e7b01e3307  .harness/README.md
+15ba9d529aef5f461a5365fab2819b6d9e74e486  .harness/_workspace/metrics/gate-runs.jsonl
 ebeca0cb7aded8df369b6be14942dcedcb2bfb41  .harness/commands/__init__.py
 411755a8bdd375d3736ab09aa7fc94528b7f41b9  .harness/commands/doc_size_check.py
 b5fe57b18e4a33a4d6e485b57124d4bfc1681b4b  .harness/commands/info.py
-c1417f975cca24a2e7a3cbcf886ffca558cbe3cb  .harness/commands/install.py
+b40a13c2449217ce36d017a9198ded3b5e8988c3  .harness/commands/install.py
 2f05068efdf3813d387741497e35b79d868a4be5  .harness/commands/integrity_check.py
 d3bd5c86d5cb4eff97fc9f354a0d434a1023c978  .harness/commands/link_dev.py
-68bd2a861d715d2d206cda5f3e75579ef1a7e386  .harness/commands/plan_docs_check.py
+24c433dad0a40a01146d35fbfa776063e85a3e35  .harness/commands/plan_docs_check.py
 b28214ef889e769aff767a04557fc6cdaad1f983  .harness/commands/prose_check.py
 d73ad4b236c1e9131db2ea969a0f3b0850dd261e  .harness/commands/telemetry.py
 5ff3f4daa51edce6e7d1ec6decd73aa4cefc90bc  .harness/commands/update.py
@@ -84,20 +88,21 @@ e734ad15cd485021b8cadd9c7212bb1caf6a01a3  .harness/core/devdocs/model.py
 21add4c5ad582d490ec4923c8f38de62e96f0cba  .harness/core/devdocs/monitoring.py
 db1949ccdec58ccce9e70be064cfb54924533e6b  .harness/core/devdocs/naming.py
 51bfbf16419aed8eb3b6ef06cbec762ee11847f3  .harness/core/devdocs/operations.py
-e0b24bdcb246f91d2a9c589f108fbec3b7b24aba  .harness/core/devdocs/planning_flow.py
-5eb9a1408bf833c01ca1cff999d741d18fb9ea28  .harness/core/devdocs/planning_layout.py
+0a3493dd791fa122cce22900ec5be5860f9c98a2  .harness/core/devdocs/planning_flow.py
+a3e8cd12014b2b283444b263029afd1d9cd9e41f  .harness/core/devdocs/planning_layout.py
 704b59a0032dda36ce12674b8e7b1e21c5e0c3bc  .harness/core/devdocs/portal.py
 d68be6d80f93ffa49b52d05fb2d47aa1a9e34985  .harness/core/devdocs/release.py
 cde3e429d7b3006d615244b92deaca9c0c3aa804  .harness/core/devdocs/render.py
 3f1a93129a3b1bcfdd4075811e810266749d9be8  .harness/core/devdocs/render_architecture.py
 7e053141bbf7c2d1cd042915d05242d2fd2d9612  .harness/core/devdocs/render_batch.py
+c7ecfc94c4c0f71561900de6f7afc6c27e3d2b69  .harness/core/devdocs/render_book.py
 9c8fd28ab824766134c3394fb9cb73a5cd2455bc  .harness/core/devdocs/render_envconfig.py
 d6a28d83732e294d7ddfb75f496e29542e166a41  .harness/core/devdocs/render_erd.py
 5275a4f2d4b0f2406aa217569861751c3a196018  .harness/core/devdocs/render_external.py
 6f5c01ed38de3d2cce24c34b617e5787b8d98b56  .harness/core/devdocs/render_index.py
 179bbd4ded8694b555ca27ca9f3ed3552dcf9928  .harness/core/devdocs/render_monitoring.py
 1d2be533f516cd3d806c97b9fc9c4545afe3a3d9  .harness/core/devdocs/render_operations.py
-f05a49d62166cc86eee4b3eaf2537b5d53d5b1a4  .harness/core/devdocs/render_planning.py
+c446b6cd097208bdd81b7f0cc0d795e52bdef02f  .harness/core/devdocs/render_planning.py
 0a1f42b3850634b2e1cf38213bf9039b19a12163  .harness/core/devdocs/render_release.py
 b2eee4bbf2cfeba72f0b97fa985b74dbadb3189f  .harness/core/devdocs/render_schema_history.py
 94fcb66138181abcb62b9a44509735a715653922  .harness/core/devdocs/render_terms.py
@@ -164,11 +169,11 @@ cc9a683cc97af34876abf01630ca494fa2311e10  AGENTS.md
 69fcd4b5017c5ea6ab33e540048fc14cf620f634  claude_docs/conventions/compliance.md
 8e81728aaa1ef9efa0bfad3465977ef6fa1c3418  claude_docs/conventions/explain.md
 0048a24107a158033b0315909635234a21836c3f  claude_docs/conventions/planning-decisions.md
-c31a934fb994a26fbc7f08a04964766316421cca  claude_docs/conventions/planning-docs.md
+0a677098b8565e1387d7a41e6217c55c7474a782  claude_docs/conventions/planning-docs.md
 8212d9239d4beb340e51380d57e9e5fe3364a176  claude_docs/conventions/planning-flow.md
-c148365a025ce1287c1f5ea956d52c09d08c1ddb  claude_docs/conventions/planning-html.md
-05f10958ac9f56d4c37804731b2e1bd5d6a3bf0a  claude_docs/conventions/planning-screen-map.md
-58f4b75f7cbb8bde8278bf8644951180c290b1c6  claude_docs/conventions/planning-screens.md
+4044780fbee2005448bb4c4c4931f2bfbde646fe  claude_docs/conventions/planning-html.md
+a7cc6ec08f2f80f467b57e54caeaa110cf952396  claude_docs/conventions/planning-screen-map.md
+7ccd936e325fec74747fd4c32276ef21a0086948  claude_docs/conventions/planning-screens.md
 26ee658f0c87faaf05dbe6eac20e20139d7bc42a  claude_docs/conventions/prose.md
 027917b0514058eea36a253f56d67564c1d9497c  claude_docs/conventions/report.md
 fcf6bce25272030a1ce8ce4335b1439d68b1e82d  harness

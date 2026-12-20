@@ -301,18 +301,3 @@ def svg(lay, uid, label):
     return "".join(out)
 
 
-def legend(kinds):
-    """쓰인 노드 유형만 범례로 — 색과 모양을 함께 보인다. 색은 TOKENS 에서 온다."""
-    names = (("start", "term", "시작"), ("proc", "box", "처리"), ("ext", "box", "외부 시스템"), ("dec", "dia", "조건 판단"),
-             ("end", "term", "정상 종료"), ("exc", "cap", "예외 종료"), ("note", "box", "단서·참고"))
-    out = []
-    for k, shape, name in names:
-        if k not in kinds:
-            continue
-        bg, line, _ = TOKENS[k]
-        r = {"term": 6, "cap": 6, "box": 3, "dia": 0}[shape]
-        rot = ";transform:rotate(45deg) scale(.8)" if shape == "dia" else ""
-        dash = "dashed" if k == "note" else "solid"
-        out.append('<li><span class="fl-key" style="background:%s;border:1.5px %s %s;border-radius:%dpx%s"></span>%s</li>'
-                   % (bg, dash, line, r, rot, name))
-    return '<ul class="fl-legend">%s</ul>' % "".join(out)

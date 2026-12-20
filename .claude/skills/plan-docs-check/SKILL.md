@@ -17,7 +17,9 @@ bash .claude/skills/plan-docs-check/scripts/plan-docs-check.sh . --handoff      
 bash .claude/skills/plan-docs-check/scripts/plan-docs-check.sh . --handoff=FN-001,FN-002
 bash .claude/skills/plan-docs-check/scripts/plan-docs-check.sh . --fingerprint=POL-001
 bash .claude/skills/plan-docs-check/scripts/plan-docs-check.sh . --impact=POL-001
-bash .claude/skills/plan-docs-check/scripts/plan-docs-check.sh . --render        # 문서 검증 + HTML (_workspace/planning-docs/index.html)
+bash .claude/skills/plan-docs-check/scripts/plan-docs-check.sh . --render        # 문서 검증 + HTML (_workspace/planning-docs/index.html 이 기획서 한 권이다)
+bash .claude/skills/plan-docs-check/scripts/plan-docs-check.sh . --book-archive  # 판(승인 대장을 바꾼 커밋)마다 한 권을 docs/planning-book/ 에 보관한다. 커밋은 사람이 한다
+bash .claude/skills/plan-docs-check/scripts/plan-docs-check.sh . --render --figma  # 한 권을 Figma 로 옮길 묶음도 _workspace/planning-docs/figma/ 에 만든다. 결과물이 Figma 인 저장소는 --figma 없이도 만든다 (스펙 0227 · 0228)
 # 셸은 런처다. bash 가 없는 환경에서는 엔진을 직접 부른다: ./harness plan-docs-check . (Windows: harness.cmd plan-docs-check .)
 ```
 
@@ -29,9 +31,24 @@ bash .claude/skills/plan-docs-check/scripts/plan-docs-check.sh . --render       
 | `1` | FAIL | 조건 번호·ID·파일 경로를 그대로 옮긴다 |
 | `2` | 미실행 | `docs/planning/` 이 없거나, 인계 검증에서 git HEAD 를 읽지 못했거나, 렌더의 화면 셸 자산이 없다. 통과로 세지 않는다 |
 
-렌더 모드(`--render`)의 `1` 은 문서 검증 FAIL 이고, HTML 은 만들어졌다. 첫 화면에는 고칠 것의 건수만 싣고, 조건 코드·경로·문구는 검증 자료(`checks.html`)에 있다. 검토 페이지에 싣는 것과 빼는 것은 `planning-html.md` 를 따른다(스펙 0139). 인계 판정 실패는 화면에만 싣고 종료 코드를 바꾸지 않는다. HTML 은 커밋하지 않는 사본이다(스펙 0089 · ADR 0087). 여섯 유형(요구사항 정의서·기능 정의서·정책서·비기능 요구서·사전 검토서·기술 검토서)을 모두 화면으로 만들고, 검색·목차·문서 간 링크와 기본 흐름·상태 전이 그림을 싣는다(스펙 0100 · ADR 0098). 화면 구성은 유형별 고정 영역 순서와 공통 디자인 토큰을 따르고, 같은 입력이면 생성 시각을 뺀 화면이 같다(스펙 0101 · ADR 0099).
+렌더 모드(`--render`)의 `1` 은 문서 검증 FAIL 이고, HTML 은 만들어졌다. 첫 화면은 기획서 한 권이고, 문서 목록에는 고칠 것의 건수만 싣는다. 조건 코드·경로·문구는 검증 자료(`checks.html`)에 있다. 검토 페이지에 싣는 것과 빼는 것은 `planning-html.md` 를 따른다(스펙 0139). 인계 판정 실패는 화면에만 싣고 종료 코드를 바꾸지 않는다. HTML 은 커밋하지 않는 사본이다(스펙 0089 · ADR 0087). 여섯 유형(요구사항 정의서·기능 정의서·정책서·비기능 요구서·사전 검토서·기술 검토서)을 모두 화면으로 만들고, 검색·목차·문서 간 링크와 기본 흐름·상태 전이 그림을 싣는다(스펙 0100 · ADR 0098). 화면 구성은 유형별 고정 영역 순서와 공통 디자인 토큰을 따르고, 같은 입력이면 생성 시각을 뺀 화면이 같다(스펙 0101 · ADR 0099).
 
 **3. 문서 검증과 인계 검증을 섞지 않는다.** 작성 중에는 문서 검증만 돌린다. `[가설]`·`[미결정]` 이 있거나 승인되지 않은 문서는 문서 검증에서 FAIL 이 아니다. 개발로 넘기기 전에만 인계 검증을 돌린다.
+
+## Figma 로 내보내기
+
+프로젝트 설정(`claude_docs/project.md` `## 기획서 결과물`)의 결과물이 `Figma` 인 저장소에서, 요청자가 요청하거나 승인으로 새 판이 생겼을 때 한다(스펙 0228 · ADR h0184). 엔진은 묶음까지 만들고 Figma 에 넣는 일은 이 절차를 따르는 에이전트가 한다. Figma 연결 도구(`html_to_figma`·`use_figma`)가 없으면 **미실행**으로 보고하고 HTML 을 안내한다.
+
+1. **파일을 정한다.** `Figma 파일:` 에 주소가 있으면 그 파일이다. 없으면 요청자에게 쓸 파일이 있는지 묻는다. 없다는 답이면 `whoami` 로 플랜을 읽고 `create_new_file`(디자인 파일, 이름은 서비스 이름과 `기획서`)로 만든 뒤 주소를 `Figma 파일:` 에 적는다. 파일 키로 `create_session` 을 한 번 부른다.
+2. **묶음을 만든다.** `plan-docs-check.sh . --render` 를 돌리고 `_workspace/planning-docs/figma/frames.json` 을 읽는다. `fit` 이 거짓이면 장의 높이를 재지 못한 것이니 보고에 적는다.
+3. **`pages` 의 차례대로 페이지마다 한다.**
+   - `prepare` 파일의 글을 **고치지 않고** `use_figma` 로 돌린다. 돌려준 `pageId` 를 적어 둔다. 같은 이름의 페이지가 있으면 그 페이지의 프레임을 지우고 다시 쓴다.
+   - `parts` 의 차례대로 하나씩 한다: `html_to_figma`(`fileKey`, `nodeId` 는 그 `pageId`, `cssSelector` 는 그 페이지의 `selector`, 없으면 맨 위의 `selector`)를 부르고, 받은 `submitUrl` 로 그 파일을 올린다(`curl -sS -f -X POST "<submitUrl>" -H "Content-Type: text/html" --data-binary @<파일>`). 앞의 것이 끝난 뒤 다음 것을 올린다. 순서가 프레임의 차례다.
+   - `arrange` 파일의 글을 **고치지 않고** `use_figma` 로 돌린다. 프레임 수가 목록과 다르면 스크립트가 멈춘다. 그때는 그 페이지를 `prepare` 부터 다시 한다.
+4. **확인한다.** `arrange` 가 돌려준 프레임 수가 `parts` 의 프레임 수의 합과 같은지, 기획서 페이지의 `heights` 가 하나(1080)인지 본다. 키트 페이지는 컴포넌트 수를 본다.
+5. **보고한다.** Figma 주소, 페이지 이름, 페이지마다의 프레임 수, 링크 수, 높이를 쟀는지를 적는다. 요청자에게 안내하는 결과물은 Figma 주소다.
+
+페이지 이름은 판의 이름이다. 승인한 판은 `v1`, 승인 전이나 승인 뒤 고치는 중이면 `초안 2026-12-20` 처럼 날짜가 붙는다. 다른 판의 페이지는 건드리지 않는다. Figma 에서 손본 내용은 다음 판의 페이지로 이어지지 않는다.
 
 ## 승인
 

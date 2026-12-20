@@ -27,7 +27,6 @@ import re
 from core.devdocs.render import h
 
 LAYOUT_SECTION = "화면 배치"
-DEVICES = ("PC", "모바일")
 NOTES, DIFF = "설명", "PC와 모바일"
 # 영역의 배치 낱말 — 가로·세로는 방향, 나머지는 자리와 모양이다
 ARRANGE = ("가로", "세로", "양끝", "가운데", "오른쪽", "격자2", "격자3", "사이드", "카드", "대화상자", "아래 고정", "덮개", "스크롤")
@@ -51,8 +50,10 @@ def state_changes(text):
 
 PROPOSAL_RX = re.compile(r"^제안\s+(UI-\d{2})$")
 # 요소 종류 — 값이 있는 입력류는 `이름 = 값` 이다
-LEAVES = ("제목", "소제목", "글", "보조글", "안내", "오류", "성공", "버튼", "주버튼", "링크", "입력", "여러 줄", "선택",
+LEAVES = ("제목", "소제목", "글", "보조글", "말풍선", "안내", "오류", "성공", "버튼", "주버튼", "링크", "입력", "여러 줄", "선택",
           "날짜", "시각", "확인란", "메뉴", "탭", "표", "행", "목록", "항목", "시간표", "구분선", "빈칸")
+# 말풍선 — `말하는 쪽 | 내용`. 말하는 쪽이 이 낱말이면 사용자의 말이고 그 밖의 이름이면 상대의 말이다 (스펙 0223)
+BUBBLE_SELF = "나"
 FIELDS = ("입력", "여러 줄", "선택", "날짜", "시각")
 VARIANT_RX = re.compile(r"^(.+?)\s*·\s*(PC|모바일)(?:\s*·\s*(부분))?$")
 FLAG_RX = re.compile(r"\s*\((%s)\)\s*$" % "|".join(FLAGS))
@@ -129,6 +130,9 @@ def _tree(lines, errors, where):
                 continue
             node = {"kind": lm.group(1).strip(), "name": "", "arrange": [], "text": lm.group(2).strip(), "note": note,
                     "flag": flag, "tag": tag, "children": []}
+            if node["kind"] == "말풍선" and not all(bubble(node["text"])):
+                errors.append("%s 의 `%s` 는 `말풍선: 말하는 쪽 | 내용` 이 아니다 — 사용자의 말은 `%s | 내용`, 상대의 말은 `이름 | 내용` 이다"
+                              % (where, body, BUBBLE_SELF))
         while stack[-1][0] >= depth:
             stack.pop()
         parent = stack[-1][1]
@@ -244,6 +248,27 @@ def _btn(text, cls, flag):
     return '<span class="lo-btn%s%s"%s>%s%s</span>' % (cls, extra, aria, busy, h(text))
 
 
+def bubble(text):
+    """말풍선의 (말하는 쪽, 내용). `|` 가 없으면 말하는 쪽이 빈 글이다."""
+    who, sep, said = text.partition("|")
+    return (who.strip(), said.strip()) if sep else ("", text.strip())
+
+
+def _list_item(text):
+    """목록의 항목 — `|` 로 칸을 나누면 첫 칸은 제목, 둘째 칸은 꼬리표, 셋째 칸부터는 보조 글이고 `[버튼]` 은 오른쪽에 놓는다.
+    `|` 가 없으면 예전처럼 한 줄로 그린다 (스펙 0223)."""
+    if "|" not in text:
+        return '<li class="lo-item">%s</li>' % _inline(text)
+    buttons, cells = [], []
+    for c in text.split("|"):
+        buttons += [_mark(_btn(m.group(1), " lo-btn--sm", m.group(2)), m.group(3)) for m in BTN_RX.finditer(c)]
+        cells.append(BTN_RX.sub("", c).strip())
+    title, chip, rest = cells[0], cells[1], [c for c in cells[2:] if c]
+    meta = ('<em class="lo-chip">%s</em>' % h(chip) if chip else "") + "".join('<span class="lo-sub">%s</span>' % h(c) for c in rest)
+    return ('<li class="lo-item lo-item--cells"><span class="lo-item-main"><b class="lo-item-title">%s</b>%s</span>%s</li>' % (
+        h(title), '<span class="lo-item-meta">%s</span>' % meta if meta else "", "".join(buttons)))
+
+
 def _inline(text):
     """글 속 `[버튼]` 은 작은 버튼(`[버튼 (비활성)]` 은 쓸 수 없는 버튼), `*` 로 끝나는 메뉴·탭 항목은 현재 위치다."""
     out, last = [], 0
@@ -282,7 +307,6 @@ def _items(text, cls):
         '<span class="%s">%s</span>' % ("lo-cur" if p.endswith("*") else "", h(p.rstrip("*").strip())) for p in parts))
 
 
-MOBILE_WIDTHS = (360, 390, 430)
 TT_TIME_RX = re.compile(r"^(다음 날\s*)?(\d{1,2}):(\d{2})$")
 TT_HOUR_PX = 88         # 한 시간의 폭 — 30분 칸에도 상태 글자가 들어가는 폭이다. 하루를 틀 폭에 줄여 넣지 않는다
 
@@ -363,6 +387,11 @@ def _leaf(node, ctx):
         return '<p class="lo-subtitle">%s</p>' % _inline(t)
     if k in ("글", "보조글"):
         return '<p class="lo-text%s">%s</p>' % (" lo-muted" if k == "보조글" else "", _inline(t))
+    if k == "말풍선":
+        who, said = bubble(t)
+        if who == BUBBLE_SELF:
+            return '<div class="lo-bubble lo-bubble--me"><p>%s</p></div>' % _inline(said)
+        return '<div class="lo-bubble lo-bubble--other"><span class="lo-who">%s</span><p>%s</p></div>' % (h(who), _inline(said))
     if k in ("안내", "오류", "성공"):
         mark = {"안내": "안내", "오류": "오류", "성공": "완료"}[k]
         return '<div class="lo-msg lo-msg--%s" role="%s"><b>%s</b> %s</div>' % (
@@ -398,8 +427,7 @@ def _leaf(node, ctx):
         return '<div class="lo-table-wrap"><table class="lo-table"><thead><tr>%s</tr></thead><tbody>%s</tbody></table></div>' % (
             "".join("<th>%s</th>" % h(c) for c in head), body)
     if k == "목록":
-        items = "".join(_mark('<li class="lo-item">%s</li>' % _inline(c["text"]), c["note"])
-                        for c in node["children"] if c["kind"] == "항목")
+        items = "".join(_mark(_list_item(c["text"]), c["note"]) for c in node["children"] if c["kind"] == "항목")
         return '<div class="lo-listwrap">%s<ul class="lo-list">%s</ul></div>' % (('<p class="lo-subtitle">%s</p>' % h(t)) if t else "", items)
     if k in ("행", "항목"):
         return '<div class="lo-item">%s</div>' % _inline(t)
@@ -439,249 +467,9 @@ def render_variant(variant, ctx, overlay=False):
                '<div class="lo-overlay"></div>' if overlay else ""))
 
 
-def _code(text):
-    """설명 속 `글자` 를 코드 모양으로 — 백틱을 그대로 보이지 않는다."""
-    return re.sub(r"`([^`]+)`", lambda m: "<code>%s</code>" % m.group(1), h(text))
-
-
-def variant_notes(variant):
-    """변형 하나가 가리키는 번호."""
-    return sorted({n for n, _ in node_notes(variant)}, key=note_key)
-
-
-def _item(value):
-    """설명 항목 값 — `제안 UI-14: …` 는 제안 표시를 붙여 정한 내용과 구별한다."""
-    m = ITEM_PROPOSAL_RX.match(value)
-    if not m:
-        return _code(value)
-    return '<span class="lo-ptag">제안 %s</span> %s' % (h(m.group(1)), _code(m.group(2)))
-
-
-def _field_rows(node, ctx):
-    """입력 요소면 `## 입력 항목` 표의 그 항목 — 방식·필수·초기값·설명을 패널에 함께 보인다. 값은 표 한 곳에서만 관리한다."""
-    if not node or node["kind"] not in FIELDS:
-        return []
-    label = node["text"].partition("=")[0].strip().rstrip("*").strip()
-    row = (ctx.get("inputs") or {}).get(label)
-    if not row:
-        return []
-    out = [("입력", "%s · %s" % (row.get("입력 방식", ""), row.get("필수", "")))]
-    if row.get("초기값"):
-        out.append(("초기값", row["초기값"]))
-    if row.get("설명"):
-        out.append(("항목 설명", row["설명"]))
-    return out
-
-
 def link_ids(cell):
     """연관 동작의 원인·영향 칸 — 설명 번호를 쉼표로 나열한다. 원인이 여럿이면 발생 조건이 `중 하나` 인지 `모두` 인지 말한다."""
     return [x.strip() for x in cell.split(",") if x.strip()]
-
-
-# 오류가 보인 뒤의 사건 — 그 입력의 `- 해제:` 가 이미 말하는 경우다 (스펙 0132 `### 입력`)
-AFTER_ERROR_RX = re.compile(r"거부된 뒤|오류가 보일 때|오류가 난 뒤|오류가 있을 때")
-
-
-def _link_lines(layout, n, has_release=False):
-    """`### 연관 동작` 표에서 이 번호가 원인이거나 영향을 받는 행 — 값을 바꿀 때 다른 요소에 생기는 일이다.
-    (원인 쪽 행, 영향 받는 쪽 행) 두 묶음을 돌려준다. 원인이면서 영향도 받는 행은 원인 쪽으로 한 번만 보인다.
-    이 요소에 `- 해제:` 가 있으면 오류가 보인 뒤 다른 칸을 바꾸는 영향 행은 뺀다 — 해제가 같은 일을 조건별로 이미 말한다.
-    뺀 행은 상세 자료의 연관 동작 전체 표에 남는다 (스펙 0133)."""
-    name = lambda i: "%s %s" % (i, layout["notes"].get(i, {}).get("name", ""))
-    causes, hits = [], []
-    for r in layout.get("links", []):
-        cause, hit = link_ids(r["원인"]), link_ids(r["영향"])
-        if n not in cause and n not in hit:
-            continue
-        if n not in cause and has_release and AFTER_ERROR_RX.search(r["발생 조건"]):
-            continue
-        tag = re.search(r"제안\s+(UI-\d{2})", r["근거"])
-        mark = ('<span class="lo-ptag">제안 %s</span> ' % h(tag.group(1))) if tag else (
-            '<span class="lo-ptag">미결정</span> ' if "[미결정]" in r["근거"] else "")
-        if n in cause:
-            body = "%s → %s: %s. %s" % (_code(r["발생 조건"]), h(", ".join(name(i) for i in hit)), _code(r["값 처리"]),
-                                         _code(r["보이는 변화"]))
-            causes.append('<li><span class="lo-pk">바꾸면</span><span>%s%s</span></li>' % (mark, body))
-        else:
-            body = "%s: %s → %s. %s" % (h(", ".join(name(i) for i in cause)), _code(r["발생 조건"]), _code(r["값 처리"]),
-                                         _code(r["보이는 변화"]))
-            hits.append('<li><span class="lo-pk">다른 칸 변경</span><span>%s%s</span></li>' % (mark, body))
-    return "".join(causes), "".join(hits)
-
-
-FLAG_WORDS = {"비활성": "이 상태에서는 쓸 수 없다", "처리 중": "이 상태에서는 처리하는 중이다"}
-
-
-def _panel_item(layout, n, node, ctx, subs="", base=None):
-    """설명 한 항목. base 는 기본 화면에 같은 번호가 있을 때 그 요소의 조작 표시(없으면 "")이고, None 이면 기본 화면이다.
-    기본 화면에도 있는 요소는 상태 화면에서 전문을 다시 펼쳐 놓지 않는다: 기본과 달라진 점(조작 표시)을 먼저 보이고,
-    공통 설명은 같은 패널 안의 펼치기로 둔다. 상태 화면에만 있는 요소는 전문을 보인다 (스펙 0132)."""
-    x = layout["notes"].get(n)
-    if not x:
-        return subs
-    keys = {k for k, _ in x["items"]}
-    li = lambda k, v, cls="": '<li%s><span class="lo-pk">%s</span><span>%s</span></li>' % (cls, h(PANEL_LABEL.get(k, k)), v)
-    groups = {g: [] for g, _ in PANEL_GROUPS}
-    groups["value"] += [li(k, _code(v), ' class="lo-pfrom"') for k, v in _field_rows(node, ctx)]
-    check, head = [], _summary_item(x)
-    for k, v in x["items"]:
-        if (k, v) == head:
-            head = None     # 단추에 보인 핵심 한 줄은 펼친 설명에서 다시 쓰지 않는다
-            continue
-        g = "check" if k in CHECK_KEYS or (k == "입력값" and keys & {"검증", "오류"}) else ("value" if k in VALUE_KEYS else "act")
-        (check if g == "check" else groups[g]).append((k, li(k, _item(v))))
-    causes, hits = _link_lines(layout, n, "해제" in keys)
-    # 처음 확인 → 오류 표시 → 오류 뒤 → 다른 칸이 바뀔 때 → 입력 유지 차례로 읽는다
-    order = {"검증": 0, "오류": 1, "해제": 2, "연관": 3, "입력값": 4}
-    check.append(("연관", hits))
-    groups["check"] = [x for _, x in sorted(check, key=lambda kv: order.get(kv[0], 5))]
-    groups["value"] = [x if isinstance(x, str) else x[1] for x in groups["value"]]
-    groups["act"] = [x[1] for x in groups["act"]]
-    groups["cause"].append(causes)
-    # 값을 받지 않는 요소(버튼·안내)는 무엇을 하는지가 먼저다
-    order = PANEL_GROUPS if keys & {"검증", "해제"} or groups["value"] else [PANEL_GROUPS[i] for i in (0, 2, 1, 3)]
-    lines = "".join('<li class="lo-pg">%s</li>%s' % (h(title), "".join(groups[g]))
-                    for g, title in order if "".join(groups[g]))
-    basis = "".join('<li><span class="lo-pk">%s</span><span>%s</span></li>' % (h(k), _code(v)) for k, v in x["basis"])
-    full = (('<ul class="lo-pl">%s</ul>' % lines) if lines else "") + (
-        ('<details class="lo-pd"><summary>근거</summary><ul class="lo-pl">%s</ul></details>' % basis) if basis else "")
-    same = base is not None
-    if same:
-        flag = (node or {}).get("flag") or ""
-        diff = FLAG_WORDS.get(flag, "") if flag != base else ""
-        full = ('<p class="lo-psame">%s</p><details class="lo-pcommon"><summary>공통 설명 보기</summary>%s</details>'
-                % (h(diff) if diff else "설명은 기본 화면과 같다", full))
-    # 고르는 단추는 번호·이름·핵심 한 줄만 담는다. 항목 목록과 근거 펼치기는 단추 밖이라 키 입력이 겹치지 않는다
-    return ('<li class="lo-pi%s%s" data-n="%s"><button type="button" class="lo-psel" aria-pressed="false">'
-            '<span class="lo-pn">%s</span><span class="lo-ph">%s%s</span></button><div class="lo-pt">%s</div>%s</li>'
-            % (" lo-pi--sub" if "-" in n else "", " lo-pi--same" if same else "", h(n), h(n),
-               ('<b class="lo-pname">%s</b>' % h(x["name"])) if x["name"] else "",
-               ('<span class="lo-psum">%s</span>' % _code(_summary(x))) if _summary(x) else "", full, subs))
-
-
-# 설명 패널의 묶음 — 고른 요소의 설명을 조건별로 모은다. 같은 규칙이 검증·해제·연관 동작에 흩어지지 않게 한다 (스펙 0133)
-PANEL_GROUPS = (("value", "값과 선택지"), ("check", "확인과 오류"), ("act", "동작과 이동"), ("cause", "이 요소를 바꾸면"))
-VALUE_KEYS = ("입력", "선택지", "범위", "형식", "길이", "중복", "초기값")
-CHECK_KEYS = ("검증", "해제", "오류")
-# 묶음 안에서 무엇의 설명인지 드러나게 고친 항목 이름 — 원본의 항목 이름은 그대로다
-PANEL_LABEL = {"검증": "처음 확인", "해제": "오류 뒤", "입력값": "입력 유지"}
-# 고르기 전에 보이는 핵심 한 줄 — 행동을 이해하는 데 먼저 필요한 항목 차례다. 값은 자르지 않고 그 항목 하나를 통째로 보인다.
-# 값을 받는 요소는 무엇을 받는지가 먼저이고, 나머지는 무엇을 하는지가 먼저다
-SUMMARY_KEYS = ("동작", "이동", "표시 조건", "선택지", "형식", "범위", "길이", "입력값")
-FIELD_SUMMARY_KEYS = ("선택지", "형식", "범위", "길이") + SUMMARY_KEYS
-
-
-def _summary_item(x):
-    """핵심 한 줄로 쓸 설명 항목 (키, 값) — `1. 이름: 요약` 의 요약이 있으면 없다."""
-    if x["text"]:
-        return None
-    keys = {k for k, _ in x["items"]}
-    for key in FIELD_SUMMARY_KEYS if keys & set(FIELD_SUMMARY_KEYS[:4]) else SUMMARY_KEYS:
-        for k, v in x["items"]:
-            if k == key:
-                return (k, v)
-    return None
-
-
-def _summary(x):
-    """설명의 핵심 한 줄 — `1. 이름: 요약` 의 요약이 있으면 그것, 없으면 키 차례의 첫 항목이다."""
-    item = _summary_item(x)
-    if not item:
-        return x["text"]
-    k, v = item
-    return ("→ " + re.sub(r"^MV-\d{2}\s*", "", v)) if k == "이동" else v
-
-
-def _panel(layout, variant, ctx=None, base=None):
-    """설명 패널 — 이 변형에 나오는 번호만. 그룹 번호 아래에 그 안의 하위 번호(3-1, 3-2)를 둔다.
-    입력 요소는 `## 입력 항목` 표의 값과 `### 연관 동작` 의 행을 함께 보여 여러 표를 찾아 맞추지 않게 한다.
-    base 는 기본 화면의 {번호: 조작 표시} 이고, 주면 상태 화면이라 기본과 같은 요소를 짧게 보인다."""
-    ctx = ctx or {}
-    nodes = {}
-    for n, node in node_notes(variant):
-        nodes.setdefault(n, node)
-    used = sorted(nodes, key=note_key)
-    pick = lambda n: None if base is None or n not in base else base[n]
-    items = []
-    for g in sorted({group_of(n) for n in used}, key=note_key):
-        subs = "".join(_panel_item(layout, n, nodes.get(n), ctx, base=pick(n)) for n in used if "-" in n and group_of(n) == g)
-        items.append(_panel_item(layout, g, nodes.get(g), ctx, ('<ol class="lo-psub">%s</ol>' % subs) if subs else "",
-                                 base=pick(g)))
-    # 모바일 틀의 폭을 바꿔 보는 검토 도구 — 서비스의 좁은 화면 폭 범위를 와이어프레임 안에서 확인한다
-    widths = ('<span class="lo-widths" role="group" aria-label="모바일 틀 폭">%s</span>' % "".join(
-        '<button type="button" data-w="%d" aria-pressed="%s">%d</button>' % (w, "true" if w == 360 else "false", w)
-        for w in MOBILE_WIDTHS)) if variant["device"] == "모바일" else ""
-    # 고르기 전에는 번호·이름·핵심 한 줄만 보이고, 고른 요소의 자세한 설명만 같은 자리에서 펼친다. 스크립트가 없으면 모두 펼친다
-    return ('<aside class="lo-panel" aria-label="번호 설명"><div class="lo-tools">'
-            '%s<label class="lo-switch"><input type="checkbox" class="lo-toggle" checked> 번호 표시</label>'
-            '<label class="lo-switch"><input type="checkbox" class="lo-all"> 설명 모두 펼치기</label></div>'
-            '<p class="lo-pnow" aria-live="polite">번호나 항목을 고르면 그 요소의 자세한 설명이 열린다.</p>'
-            '<ol class="lo-plist">%s</ol></aside>' % (widths, "".join(items)))
-
-
-def render_notes(layout, ctx=None):
-    """컴포넌트 설명 전체 — 번호마다 패널과 같은 묶음으로 모두 펼친다. 상세 자료에서 한꺼번에 읽는 목록이다 (스펙 0133)."""
-    ctx = ctx or {}
-    nodes = {}
-    for v in sorted(layout["variants"], key=lambda v: (v["state"] != "기본", DEVICES.index(v["device"]))):
-        for n, node in node_notes(v):
-            nodes.setdefault(n, node)
-    nums = sorted(layout["notes"], key=note_key)
-    items = []
-    for g in sorted({group_of(n) for n in nums}, key=note_key):
-        subs = "".join(_panel_item(layout, n, nodes.get(n), ctx) for n in nums if "-" in n and group_of(n) == g)
-        items.append(_panel_item(layout, g, nodes.get(g), ctx, ('<ol class="lo-psub">%s</ol>' % subs) if subs else ""))
-    return '<ol class="lo-plist lo-plist--all">%s</ol>' % "".join(items) if items else ""
-
-
-def render_links(layout):
-    """`### 연관 동작` 전체 표 — 화면 단위로 한 번 보인다."""
-    rows = layout.get("links") or []
-    if not rows:
-        return ""
-    name = lambda i: "%s %s" % (i, layout["notes"].get(i.strip(), {}).get("name", ""))
-    body = "".join("<tr>%s</tr>" % "".join("<td>%s</td>" % c for c in (
-        h(", ".join(name(i) for i in link_ids(r["원인"]))), _code(r["발생 조건"]), h(", ".join(name(i) for i in link_ids(r["영향"]))),
-        _code(r["값 처리"]),
-        _code(r["보이는 변화"]), _item(r["근거"]) if r["근거"].startswith("제안") else _code(r["근거"]))) for r in rows)
-    return ('<h3>연관 동작</h3><table class="grid"><thead><tr>%s</tr></thead><tbody>%s</tbody></table>'
-            % ("".join("<th>%s</th>" % h(c) for c in LINK_HEADER), body))
-
-
-def base_flags(layout, device=None):
-    """기본 화면에 나오는 번호와 그 요소의 조작 표시 {번호: 표시}. device 가 있으면 그 기기의 기본 화면을 먼저 본다."""
-    out = {}
-    vs = [v for v in layout["variants"] if v["state"] == "기본"]
-    vs.sort(key=lambda v: 0 if v["device"] == device else 1)
-    for v in vs:
-        for n, node in node_notes(v):
-            out.setdefault(n, (node or {}).get("flag") or "")
-    return out
-
-
-def render_review(layout, state, ctx, scope, device=None, compact=False):
-    """검토용 — 변형마다 왼쪽 와이어프레임과 오버레이 번호, 오른쪽 설명 패널. 좁으면 패널이 아래로 간다.
-    scope 는 화면·상태·기기로 나눈 식별 범위라 다른 와이어프레임의 설명이 선택되지 않는다.
-    device 를 주면 그 기기만, compact 면 기본 화면과 같은 요소의 설명을 짧게 보인다(상태 화면)."""
-    vs = sorted([v for v in layout["variants"] if v["state"] == state and (not device or v["device"] == device)],
-                key=lambda v: DEVICES.index(v["device"]))
-    return "".join('<div class="lo-review lo-review--%s" data-lo-scope="%s">%s%s</div>'
-                   % ("pc" if v["device"] == "PC" else "mobile", h("%s:%s:%s" % (scope, state, v["device"])),
-                      render_variant(v, ctx, overlay=True),
-                      _panel(layout, v, ctx, base_flags(layout, v["device"]) if compact and state != "기본" else None))
-                   for v in vs)
-
-
-def render_pair(layout, state, ctx):
-    """한 상태의 PC·모바일 와이어프레임을 나란히(좁으면 위아래로) 둔다 — 번호 없이 미리보기로 쓴다."""
-    vs = [v for v in layout["variants"] if v["state"] == state]
-    vs.sort(key=lambda v: DEVICES.index(v["device"]))
-    return '<div class="lo-pair">%s</div>' % "".join(render_variant(v, ctx) for v in vs) if vs else ""
-
-
-def proposal_states(layout):
-    """UI 결정 제안의 시안 변형 {상태 이름: UI ID}."""
-    return {v["state"]: PROPOSAL_RX.match(v["state"]).group(1) for v in layout["variants"] if PROPOSAL_RX.match(v["state"])}
 
 
 def dialog_order_issues(variant):
@@ -716,14 +504,6 @@ def note_targets(variant):
     for note, node in node_notes(variant):
         out.setdefault(note, []).append((node, here_of.get(id(node), set())))
     return out
-
-
-def disabled_under(node):
-    """마디나 그 안의 요소 가운데 쓸 수 없는 것이 있는가 — 칸 속 `[x (비활성)]` 도 센다."""
-    for n in [node] + list(_walk(node["children"])):
-        if n.get("flag") == "비활성" or any(m.group(2) == "비활성" for m in BTN_RX.finditer(n.get("text", ""))):
-            return True
-    return False
 
 
 def primary_actions(variant):

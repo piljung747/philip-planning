@@ -1,6 +1,6 @@
 """`harness plan-docs-check` — 기획 문서(기능 정의서·정책서·검토서·승인 대장)를 판정한다 (스펙 0088·0090 · ADR 0086·0088).
 
-사용법: plan-docs-check [<대상>] [--handoff[=FN-001,FN-002]] [--fingerprint=<ID>] [--impact=<ID>] [--render] [--json=<파일>]
+사용법: plan-docs-check [<대상>] [--handoff[=FN-001,FN-002]] [--fingerprint=<ID>] [--impact=<ID>] [--render] [--book-archive] [--json=<파일>]
   (기본)          문서 검증 — 형태만 본다. [가설]·[미결정]·승인되지 않은 문서는 FAIL 이 아니다 (D1~D12)
   --handoff       인계 검증 — 문서 검증 위에 대상 기능과 참조 정책의 승인·미결정·가설, 기술 검토서와 비기능 요구서를 본다 (H1~H8).
                   기능 ID 를 주지 않으면 폐기가 아닌 기능 전부가 대상이다
@@ -8,6 +8,8 @@
   --impact        정책 ID·요구사항 ID 를 참조하는 기능과 각 기능의 계산 상태를 출력한다
   --render        문서 검증을 하고 사람이 읽는 HTML 을 _workspace/planning-docs/ 에 만든다 (스펙 0089 · ADR 0087).
                   문서 검증이 FAIL 이어도 HTML 은 만들고 exit 1 이다. 인계 판정 실패는 화면에만 싣는다
+  --book-archive  판(승인 대장을 바꾼 커밋)마다 기획서 한 권을 docs/planning-book/ 에 보관한다. 이미 있는 판은 다시 만들지 않는다
+                  (스펙 0225 · ADR h0183 결정 5). 보관 파일을 커밋하는 것은 사람이다
 
 종료 코드: 0 통과 / 1 FAIL / 2 미실행 (docs/planning/ 없음, 인계 검증에서 git HEAD 를 못 읽음, 렌더 셸 자산 없음)
 
@@ -21,17 +23,21 @@ HEAD 와 다르면 주의로 알린다. 문서 상태 절에는 `승인` 을 쓸
 """
 
 import copy
+import datetime
 import hashlib
+import io
 import json
 import re
 import shutil
 import subprocess
+import tarfile
+import tempfile
 import unicodedata
 from pathlib import Path
 
 from commands.link_dev import NEW_SYSTEM, declared_new_system
 from core import gate_ledger
-from core.devdocs import render_planning
+from core.devdocs import render_book, render_planning
 from core.devdocs.planning_layout import (BTN_RX, FIELDS, ITEM_PROPOSAL_RX, LAYOUT_SECTION, PROPOSAL_RX, STATE_CHANGES,
                                           dialog_order_issues, group_of, link_ids, node_notes, note_counts, note_key, note_targets,
                                           parse_layout, primary_actions, state_changes, tags, used_notes, _walk)
@@ -144,7 +150,7 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 SEP_ROW = re.compile(r"^\|[\s|:-]*\|?$")
 
 KIND_DIR = {"FN": "features", "POL": "policies", "NFR": "nonfunctional", "RQD": "requirements",
-            "PRE": "reviews", "TR": "reviews", "SCR": "screens", "MAP": "screens"}
+            "PRE": "reviews", "TR": "reviews", "SCR": "screens", "MAP": "screens", "GLS": "glossary"}
 # 선택 절 — 없어도 D1 이 아니고 주의다. 규범 절이 아니라 승인 지문에 들지 않는다 (스펙 0101 · ADR 0099)
 OPTIONAL_SECTIONS = {"FN": ("기능 설명", "업무 영역", "흐름 요약", "핵심 제한", "화면"), "POL": ("주요 제한",),
                      "RQD": ("서비스 요약",), "SCR": ("정보 순서", "수행 기능", "사용 흐름", "화면 배치", "해당 없는 상태", "작은 화면",
@@ -154,14 +160,14 @@ OPTIONAL_SECTIONS = {"FN": ("기능 설명", "업무 영역", "흐름 요약", "
 QUIET_OPTIONAL = {"화면", "정보 순서", "수행 기능", "화면 배치", "해당 없는 상태", "작은 화면", "UX 적용", "UI 결정", "오류 처리",
                   "결정 기록"}
 # 선택 절이 없을 때의 주의 — 없어도 FAIL 이 아니다. 흐름 요약은 그림을 그릴 때만 알린다 (스펙 0108)
-OPTIONAL_NOTES = {"사용 흐름": "화면 정의서 HTML 이 `## 동작` 표의 행을 사용 흐름 단계로 대신 보이고, 문제가 생기는 상태를 단계에 "
-                               "붙이지 못한다. 사용자가 하는 일을 단계마다 한 문장으로 쓰고 `- 상태:` 로 그 단계에서 생기는 상태를 든다(스펙 0133)",
-                  "기능 설명": "화면 요약에 '정보 없음' 이 보인다. 업무 규칙 없이 한두 문장으로 쓴다",
-                  "작업별 이동": "화면 구조 HTML 에 작업별 이동 그림이 없다. 주요 작업마다 `### 작업 이름` 과 `- 이동: MV-01, MV-02` 를 "
+OPTIONAL_NOTES = {"사용 흐름": "사용자가 하는 일의 차례와 그 단계에서 생기는 상태가 문서에 없다. 사용자가 하는 일을 단계마다 한 문장으로 쓰고 "
+                               "`- 상태:` 로 그 단계에서 생기는 상태를 든다(스펙 0133)",
+                  "기능 설명": "기획서 한 권의 사용자 흐름 장에 이 기능의 설명이 비어 보인다. 업무 규칙 없이 한두 문장으로 쓴다",
+                  "작업별 이동": "주요 작업이 어느 화면을 거치는지가 문서에 없다. 주요 작업마다 `### 작업 이름` 과 `- 이동: MV-01, MV-02` 를 "
                                "진행 순서대로 쓴다(스펙 0135)",
-                  "조건에 따른 이동": "화면 구조 HTML 에 로그인·권한·취소처럼 조건에 따라 갈리는 이동의 그림이 없다. 조건 묶음마다 "
-                                  "`### 경우` 와 `- 이동:` 을 쓴다(스펙 0135)",
-                  "업무 영역": "대시보드와 메뉴의 업무별 묶음이 사용자와 권한의 첫 역할로 정해진다. 이 기능이 속한 업무를 짧은 이름 하나로 쓴다",
+                  "조건에 따른 이동": "로그인·권한·취소처럼 조건에 따라 갈리는 이동이 문서에 없다. 조건 묶음마다 `### 경우` 와 `- 이동:` 을 "
+                                  "쓴다(스펙 0135)",
+                  "업무 영역": "문서 목록의 업무별 묶음이 사용자와 권한의 첫 역할로 정해진다. 이 기능이 속한 업무를 짧은 이름 하나로 쓴다",
                   "주요 제한": "화면의 주요 제한이 수치 기준 표의 행을 그대로 싣는다. 제한마다 `| 항목 | 제한 | 근거 |` 한 행으로 짧게 쓴다",
                   "핵심 제한": "화면의 핵심 제한이 비고 참조 정책의 규칙은 전체 규칙에서만 보인다. 이 기능에 바로 걸리는 제한을 "
                                "`| 항목 | 제한 | 근거 |` 로 고른다",
@@ -254,6 +260,12 @@ SCR_INPUTS = ("글자", "숫자", "날짜", "시각", "선택", "확인란", "�
 SCR_ID_RX = re.compile(r"^SCR-\d{3}$")
 # 화면 구조 — 메뉴 구조와 화면 흐름을 한 장에 둔다. 화면 정의서와 같은 디렉토리에 살고 제목의 ID 로 가른다 (스펙 0123 · ADR h0112)
 MAP_ID_RX = re.compile(r"^MAP-\d{3}$")
+# 용어 정의서 — 그 서비스에서만 통하는 업무 용어와 뜻이다. 승인 대상이 아니고 한 권 기획서의 용어 장이 된다 (스펙 0224 · ADR h0183)
+GLS_ID_RX = re.compile(r"^GLS-\d{3}$")
+GLS_SECTIONS = ["용어 정의서 ID", "이름", "상태", "용어"]
+GLS_HEADER = ["ID", "상태"]
+GLS_TABLE = ["용어", "뜻"]
+GLS_TERMS = "용어"
 MAP_SECTIONS = ["화면 구조 ID", "이름", "상태", "메뉴 구조", "화면 흐름", "작업별 이동", "조건에 따른 이동", "나누는 기준", "공통 요소"]
 MAP_HEADER = ["ID", "상태"]
 # 화면 구조 문서 머리표의 선택 칸 — 서비스가 대상으로 삼는 기기다. 없으면 첫 값이다 (스펙 0214 · ADR h0181)
@@ -272,9 +284,9 @@ OPEN_UI = ("제안", "재검토 필요")
 DRAW_CHANGES = {"영역", "조작", "확인"}
 UI_PROPOSAL = "[UI 제안]"
 SECTIONS = {"FN": FEATURE_SECTIONS, "POL": POLICY_SECTIONS, "NFR": NFR_SECTIONS, "RQD": RQD_SECTIONS,
-            "PRE": PRE_SECTIONS, "TR": TR_SECTIONS, "SCR": SCR_SECTIONS, "MAP": MAP_SECTIONS}
+            "PRE": PRE_SECTIONS, "TR": TR_SECTIONS, "SCR": SCR_SECTIONS, "MAP": MAP_SECTIONS, "GLS": GLS_SECTIONS}
 NORMATIVE = {"FN": FEATURE_NORMATIVE, "POL": POLICY_NORMATIVE, "NFR": NFR_NORMATIVE}
-HEADERS = {"MAP": MAP_HEADER, "FN": FEATURE_HEADER, "POL": POLICY_HEADER, "NFR": NFR_HEADER, "RQD": RQD_HEADER,
+HEADERS = {"MAP": MAP_HEADER, "GLS": GLS_HEADER, "FN": FEATURE_HEADER, "POL": POLICY_HEADER, "NFR": NFR_HEADER, "RQD": RQD_HEADER,
            "PRE": PRE_HEADER, "TR": TR_HEADER, "SCR": SCR_HEADER}
 REVIEW_KINDS = ("PRE", "TR")
 UNKNOWN_REVIEW = "RV"    # reviews/ 에서 제목 ID 가 PRE-·TR- 가 아닌 문서 — D2 만 보고하고 나머지 판정은 하지 않는다
@@ -285,6 +297,23 @@ ENGINE = Path(__file__).resolve().parents[1]
 SHELL_ASSETS = ("docs.css", "docs.js", "mermaid.min.js")
 # 기획 포털 자산 — plan-docs-check 스킬이 가진다 (스펙 0100 · ADR 0098)
 PORTAL_ASSETS = ("planning.css", "planning.js")
+# 기획서 한 권이 파일 안에 담는 스타일과 스크립트 — 출력 폴더로 복사하지 않는다 (스펙 0221 · ADR h0183 결정 5)
+BOOK_ASSETS = ("book.css", "book.js")
+# 한 권이 첫 화면이다 (스펙 0226 · ADR h0183 결정 2)
+BOOK_FILE = "index.html"
+# 한 권을 Figma 로 옮길 묶음의 폴더 — 출력 폴더 아래다 (스펙 0227 · ADR h0184)
+FIGMA_DIR = "figma"
+# 기획서의 결과물 — 프로젝트 설정의 절에 적는다. 절이나 줄이 없으면 HTML 이다 (스펙 0228 · ADR h0184 결정 1)
+OUTPUT_SECTION = "기획서 결과물"
+OUTPUT_KINDS = {"html": "HTML", "figma": "Figma"}
+OUTPUT_KEY, OUTPUT_FILE_KEY = "결과물", "Figma 파일"
+# 한 권에 실리는 문서 종류 — 문서별 화면을 만들지 않고, 그 문서를 가리키는 링크는 한 권 안의 그 문서 ID 자리로 간다
+BOOK_KINDS = ("RQD", "FN", "POL", "SCR", "MAP")
+DOCUMENTS_FILE = "documents.html"
+# 판마다 만든 한 권을 보관하는 자리 — 대상 저장소가 가지고 사람이 커밋한다 (스펙 0225 · ADR h0183 결정 5)
+BOOK_ARCHIVE_DIR = "docs/planning-book"
+BOOK_ARCHIVE_INDEX = "index.html"
+EDITION_DRAFT, EDITION_WORKING = "초안", "작업 중"
 # 화면을 만드는 문서 종류 — 여섯 유형 모두다 (스펙 0100 §2.1)
 RENDER_KINDS = ("RQD", "FN", "POL", "NFR", "PRE", "TR", "SCR", "MAP")
 
@@ -297,6 +326,10 @@ def register(sub, common):
     p.add_argument("--fingerprint", metavar="ID", default="", help="그 문서의 승인 지문을 출력한다")
     p.add_argument("--impact", metavar="ID", default="", help="정책·요구사항 ID 를 참조하는 기능을 출력한다")
     p.add_argument("--render", action="store_true", help="문서 검증을 하고 HTML 을 %s/ 에 만든다" % RENDER_DIR)
+    p.add_argument("--figma", action="store_true",
+                   help="--render 와 함께 쓴다. 한 권을 Figma 로 옮길 묶음을 %s/%s/ 에 만든다" % (RENDER_DIR, FIGMA_DIR))
+    p.add_argument("--book-archive", action="store_true", dest="book_archive",
+                   help="판마다 기획서 한 권을 %s/ 에 보관한다" % BOOK_ARCHIVE_DIR)
     p.add_argument("--json", metavar="파일", default="", dest="json_out", help="판정 결과 JSON 출력 경로")
     return p
 
@@ -910,7 +943,8 @@ class Judge:
         self.q_index = self._q_index()
         for d in self.docs:
             id_rx = (REVIEW_ID_RX if d.kind in REVIEW_KINDS else RQD_ID_RX if d.kind == "RQD"
-                     else SCR_ID_RX if d.kind == "SCR" else MAP_ID_RX if d.kind == "MAP" else ID_RX)
+                     else SCR_ID_RX if d.kind == "SCR" else MAP_ID_RX if d.kind == "MAP"
+                     else GLS_ID_RX if d.kind == "GLS" else ID_RX)
             # D2 — ID 형식·위치·중복
             if not d.title:
                 self.fail("D2", "", d.rel, "제목 줄(`# {ID} {이름}`)이 없다")
@@ -999,6 +1033,8 @@ class Judge:
                 self._check_scr(d)
             elif d.kind == "MAP":
                 self._check_map(d)
+            elif d.kind == "GLS":
+                self._check_gls(d)
             if d.kind == "FN":
                 self._check_flow_summary(d)
                 self._check_area(d)
@@ -2201,6 +2237,34 @@ class Judge:
                     self.fail("D12", d.id, d.rel, "`## 동작` 의 `%s` 행은 출처 %s 가 정하지 않은 결정인데 확정처럼 적혀 있다 — 그 결정에서 "
                               "온 부분에 `제안 %s` 를 쓴다(스펙 0129)" % (row.get("동작", ""), m.group(1), m.group(1)))
 
+    def terms(self, d):
+        """용어 정의서의 (용어, 뜻) — 머리 행이 맞는 표의 행만이다."""
+        rows = d.table(GLS_TERMS)
+        return [(c[0], c[1]) for c in rows[1:] if len(c) >= 2] if rows and rows[0] == GLS_TABLE else []
+
+    def _check_gls(self, d):
+        """용어 정의서 — 용어 표의 머리 행, 빈 칸, 겹친 용어를 막고, 어느 문서에도 쓰이지 않은 용어는 주의로 알린다 (스펙 0224)."""
+        rows = d.table(GLS_TERMS)
+        if not rows:
+            return      # 빈 절은 D1 이 알린다
+        if rows[0] != GLS_TABLE:
+            self.fail("D12", d.id, d.rel, "`## %s` 표의 머리 행이 %s 가 아니다" % (GLS_TERMS, " | ".join(GLS_TABLE)))
+            return
+        seen = set()
+        body = None
+        for term, meaning in self.terms(d):
+            if not term or not meaning:
+                self.fail("D12", d.id, d.rel, "`## %s` 의 행에 용어나 뜻이 비었다: %s" % (GLS_TERMS, term or meaning or "(빈 행)"))
+                continue
+            if term in seen:
+                self.fail("D12", d.id, d.rel, "`## %s` 에 용어 `%s` 가 두 번 나온다" % (GLS_TERMS, term))
+                continue
+            seen.add(term)
+            if body is None:
+                body = "\n".join(l for o in self.docs if o.kind != "GLS" for _, b in o.sections for l in b)
+            if d.state != "폐기" and term not in body:
+                self.note("용어", d.id, d.rel, "용어 `%s` 가 다른 기획 문서의 본문에 쓰이지 않는다" % term)
+
     def _check_map(self, d):
         """화면 구조 — 메뉴 구조·화면 흐름의 표 머리와 화면 ID 실존. 정의 전 화면은 주의 (스펙 0123 §2.1)."""
         device = (d.header or {}).get(MAP_DEVICE_KEY)
@@ -2233,7 +2297,7 @@ class Judge:
 
     def _check_map_groups(self, d):
         """작업별 이동·조건에 따른 이동 — 묶음이 가리키는 이동 ID 가 화면 흐름에 있어야 하고(D12), 화면 사이 이동은 어느 묶음에
-        드는 것이 좋다. 화면 구조 HTML 이 이 묶음으로 작업별·조건별 그림을 그린다 (스펙 0135)."""
+        드는 것이 좋다. 묶음은 작업과 조건마다 거치는 화면을 적는 자리다 (스펙 0135)."""
         rows = d.table("화면 흐름") or []
         if not rows or "이동 ID" not in rows[0]:
             return
@@ -2410,7 +2474,7 @@ class Judge:
                 groups.setdefault(key, []).append(f)
         for (a, act, b), fs in groups.items():
             stay = [s for s, r in facts.get(b, {}).get("states", {}).items()
-                    if r.get("종류") in kinds and "이동" not in render_planning.state_changes(r.get("화면 변화", ""))]
+                    if r.get("종류") in kinds and "이동" not in state_changes(r.get("화면 변화", ""))]
             if len({f.get("조건", "").strip() for f in fs}) < 2 or not stay:
                 continue
             ids = [f.get("이동 ID", "").strip() for f in fs]
@@ -2981,7 +3045,8 @@ def gate(args):
     """게이트 장부 선언 (ADR h0140). 판정이면 (노드 id, 대상 경로), 판정하지 않는 호출이면 None."""
     # --render 는 출력 디렉토리 밖에 쓰지 않는다는 계약이 있다 (원본 저장소를 건드리지 않는다).
     # 장부도 그 밖의 쓰기라서, 렌더 실행은 남기지 않는다. 지문·영향 조회는 판정이 아니다
-    if args.fingerprint or args.impact or getattr(args, "render", False):
+    if (args.fingerprint or args.impact or getattr(args, "render", False) or getattr(args, "figma", False)
+            or getattr(args, "book_archive", False)):
         return None
     return "plan-docs-check", args.target
 
@@ -2991,8 +3056,10 @@ def run(args):
     if json_out and not re.match(r"^(/|[A-Za-z]:[/\\])", json_out):
         json_out = str(Path.cwd() / json_out)
     root = Path(args.target or ".").resolve()
+    want_figma = bool(getattr(args, "figma", False))     # --figma 는 --render 를 겸한다 (스펙 0227)
     modes = [m for m, on in (("handoff", args.handoff is not None), ("fingerprint", bool(args.fingerprint)),
-                             ("impact", bool(args.impact)), ("render", bool(getattr(args, "render", False)))) if on]
+                             ("impact", bool(args.impact)), ("render", bool(getattr(args, "render", False)) or want_figma),
+                             ("book-archive", bool(getattr(args, "book_archive", False)))) if on]
     mode = modes[0] if modes else "docs"
 
     def skip(reason):
@@ -3001,12 +3068,16 @@ def run(args):
         return EXIT_ENVIRONMENT
 
     if len(modes) > 1:
-        return skip("--handoff·--fingerprint·--impact·--render 는 하나만 준다 (받은 것: %s)" % ", ".join("--" + m for m in modes))
+        return skip("--handoff·--fingerprint·--impact·--render·--book-archive 는 하나만 준다 (받은 것: %s)"
+                    % ", ".join("--" + m for m in modes))
     if not root.is_dir():
         return skip("대상 디렉토리 없음 — %s" % args.target)
     if not (root / PLAN_DIR).is_dir():
         return skip("%s/ 가 없다 — 기획 스택 설치본이 아니거나 기획 문서 디렉토리가 없다 (ADR 0086 결정 4)" % PLAN_DIR)
     judge = Judge(root)
+
+    if getattr(args, "book_archive", False):
+        return book_archive(root, judge, skip)
 
     if args.fingerprint:
         d = judge.by_id.get(args.fingerprint)
@@ -3045,7 +3116,7 @@ def run(args):
         return EXIT_OK
 
     if mode == "render":
-        return render(root, judge, json_out, skip)
+        return render(root, judge, json_out, skip, figma=want_figma)
 
     handoff = args.handoff is not None
     if handoff and not judge.head_ok:
@@ -3084,8 +3155,149 @@ def _shell_assets():
     """복사할 자산 {이름: 원본 경로} 와 없는 것. 셸은 dev-docs, 포털은 plan-docs-check 스킬이 가진다."""
     skills = ENGINE.parent / ".claude" / "skills"
     src = {n: skills / "dev-docs" / "assets" / n for n in SHELL_ASSETS}
-    src.update({n: skills / "plan-docs-check" / "assets" / n for n in PORTAL_ASSETS})
+    src.update({n: skills / "plan-docs-check" / "assets" / n for n in PORTAL_ASSETS + BOOK_ASSETS})
     return src, [str(p) for p in src.values() if not p.is_file()]
+
+
+# ── 판 (스펙 0225 · ADR h0183 결정 4~6) ───────────────────────────────
+
+def _git(root, *a, text=True):
+    try:
+        if text:
+            return subprocess.run(["git"] + list(a), cwd=str(root), capture_output=True, text=True, encoding="utf-8", errors="replace")
+        return subprocess.run(["git"] + list(a), cwd=str(root), capture_output=True)
+    except OSError:
+        return None
+
+
+def editions(root):
+    """판 [{label, sha, date, ids, who}] — 승인 대장을 바꾼 커밋 하나가 한 판이고 가장 오래된 것이 v1 이다.
+
+    ids 는 그 판의 대장에서 앞 판에 없거나 지문이 달라진 행의 ID, who 는 그 행들의 승인자다."""
+    rel = "%s/%s" % (PLAN_DIR, APPROVALS)
+    r = _git(root, "log", "--reverse", "--date=short", "--format=%H%x09%ad", "--", rel)
+    if r is None or r.returncode:
+        return []
+    out, prev = [], {}
+    for line in [l for l in r.stdout.splitlines() if "\t" in l]:
+        sha, date = line.split("\t", 1)
+        shown = _git(root, "show", "%s:./%s" % (sha, rel))
+        rows = {}
+        if shown is not None and shown.returncode == 0:
+            parsed, _ = parse_approvals(shown.stdout.lstrip("\ufeff"))
+            for _, c in parsed:
+                if len(c) >= 3 and c[0]:
+                    rows.setdefault(c[0], (c[1], c[2]))
+        ids = [k for k, v in rows.items() if prev.get(k, ("",))[0] != v[0]]
+        out.append({"label": "v%d" % (len(out) + 1), "sha": sha, "date": date, "ids": ids,
+                    "who": list(dict.fromkeys(rows[k][1] for k in ids if rows[k][1]))})
+        prev = rows
+    return out
+
+
+def working_changed(root, sha):
+    """기획 문서가 그 커밋과 다른가 — 커밋되지 않은 변경과 그 커밋 뒤의 커밋을 함께 본다."""
+    st = _git(root, "status", "--porcelain", "--", PLAN_DIR)
+    df = _git(root, "diff", "--quiet", sha, "HEAD", "--", PLAN_DIR)
+    return bool(st is None or st.stdout.strip() or df is None or df.returncode)
+
+
+def view_at(root, sha):
+    """그 커밋의 기획 문서로 만든 화면용 dict. 원본을 임시 폴더에 꺼내 읽고 대상 저장소에는 쓰지 않는다. 못 꺼내면 None 이다."""
+    r = _git(root, "archive", "--format=tar", sha, "--", PLAN_DIR, text=False)
+    if r is None or r.returncode:
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp) / root.name
+        base.mkdir()
+        with tarfile.open(fileobj=io.BytesIO(r.stdout)) as tar:
+            try:
+                tar.extractall(base, filter="data")
+            except TypeError:        # filter 인자가 없는 파이썬
+                tar.extractall(base)
+        if not (base / PLAN_DIR).is_dir():
+            return None
+        judge = Judge(base)
+        judge.check_docs()
+        return render_view(base, judge)
+
+
+def _history(eds):
+    return [{k: e[k] for k in ("label", "date", "ids", "who")} for e in reversed(eds)]
+
+
+def _book_html(view, assets, prev, edition):
+    return render_book.book_page(view, *(assets[n].read_text(encoding="utf-8") for n in BOOK_ASSETS),
+                                 base_css=assets["planning.css"].read_text(encoding="utf-8"), prev=prev, edition=edition)
+
+
+def working_edition(root, judge):
+    """지금 작업 트리의 한 권이 견줄 앞 판과 판 정보 (앞 판의 화면용 dict 또는 None, edition).
+
+    기획 문서가 마지막 판의 커밋과 같으면 그 판이고 그 앞 판과 견준다. 다르면 `작업 중` 이고 마지막 판과 견준다."""
+    eds = editions(root) if judge.head_ok else []
+    if not eds:
+        return None, {"label": EDITION_DRAFT}
+    changed = working_changed(root, eds[-1]["sha"])
+    base = eds[-1] if changed else (eds[-2] if len(eds) > 1 else None)
+    history = _history(eds)
+    if changed:
+        history.insert(0, {"label": EDITION_WORKING, "date": datetime.date.today().isoformat(), "ids": [], "who": [],
+                           "note": "%s 뒤에 고친 내용이다" % eds[-1]["label"]})
+    up = "../" * len(Path(RENDER_DIR).parts)
+    versions = [{"label": e["label"], "current": not changed and e is eds[-1],
+                 "href": up + "%s/%s.html" % (BOOK_ARCHIVE_DIR, e["label"])
+                 if (root / BOOK_ARCHIVE_DIR / (e["label"] + ".html")).is_file() and (changed or e is not eds[-1]) else ""} for e in eds]
+    if changed:
+        versions.append({"label": EDITION_WORKING, "current": True, "href": ""})
+    return (view_at(root, base["sha"]) if base else None), {
+        "label": EDITION_WORKING if changed else eds[-1]["label"], "history": history, "versions": list(reversed(versions))}
+
+
+def book_archive(root, judge, skip):
+    """판마다 한 권을 보관한다. 이미 있는 판의 파일은 다시 만들지 않고, 판 목록은 다시 만든다."""
+    if not judge.head_ok:
+        return skip("%s — 판은 git 의 커밋으로 센다" % judge.head_why)
+    assets, missing = _shell_assets()
+    if missing:
+        return skip("화면 셸 자산이 없다 — %s" % ", ".join(missing))
+    eds = editions(root)
+    print("== 기획서 한 권 보관: %s (판 %d개) ==" % (root.name, len(eds)))
+    if not eds:
+        print("  판이 없다 — 승인 대장(%s/%s)을 바꾼 커밋이 없다" % (PLAN_DIR, APPROVALS))
+        return EXIT_OK
+    out = root / BOOK_ARCHIVE_DIR
+    views = {}
+
+    def view(i):
+        if i not in views:
+            views[i] = view_at(root, eds[i]["sha"])
+        return views[i]
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        made = 0
+        for i, e in enumerate(eds):
+            dest = out / (e["label"] + ".html")
+            if dest.exists():
+                print("  있음  %s" % dest.relative_to(root).as_posix())
+                continue
+            cur = view(i)
+            if cur is None:
+                print("  건너뜀  %s — 그 커밋의 기획 문서를 꺼내지 못했다" % e["label"])
+                continue
+            edition = {"label": e["label"], "history": _history(eds[:i + 1]), "index": BOOK_ARCHIVE_INDEX,
+                       "versions": [{"label": x["label"], "current": x is e, "href": "" if x is e else x["label"] + ".html"}
+                                    for x in reversed(eds[:i + 1])]}
+            dest.write_text(_book_html(cur, assets, view(i - 1) if i else None, edition), encoding="utf-8", newline="\n")
+            made += 1
+            print("  만듦  %s" % dest.relative_to(root).as_posix())
+        name = render_book.Book(view(len(eds) - 1) or {"docs": [], "site": root.name, "project": root.name}).name
+        (out / BOOK_ARCHIVE_INDEX).write_text(
+            render_book.archive_index(name, _history(eds), assets["book.css"].read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
+    except OSError as e:
+        return skip("보관 폴더에 쓰지 못했다 — %s" % e)
+    print("== 결과: 새로 만든 판 %d / 전체 %d — 보관 파일을 커밋하는 것은 사람이다 ==" % (made, len(eds)))
+    return EXIT_OK
 
 
 def render_view(root, judge):
@@ -3109,6 +3321,8 @@ def render_view(root, judge):
             n += 1
             page = render_planning.page_path(KIND_DIR[d.kind], "%s-%d" % (inner, n))
         used.add(page.lower())
+        if d.kind in BOOK_KINDS:
+            page = "%s#%s" % (BOOK_FILE, d.id) if d.id else BOOK_FILE
         if d.id and judge.by_id.get(d.id) is d:
             pages[d.id] = page
         handoff = None
@@ -3128,6 +3342,7 @@ def render_view(root, judge):
                 anchors.setdefault(r, (d.id, r.lower()))
         rqd = _rqd_view(d, sections, page) if d.kind == "RQD" else {}
         for r in rqd.get("req_detail", []):
+            r["page"] = "%s#%s" % (BOOK_FILE, r["id"])
             pages.setdefault(r["id"], r["page"])
         docs.append({"description": _ws(" ".join(_norm_lines(d.by.get("기능 설명", [])))) if d.kind == "FN" else "",
                      "flow_labels": flow_labels(d) if d.kind == "FN" else {},
@@ -3155,6 +3370,7 @@ def render_view(root, judge):
                      "ui_decisions": scr_decisions(judge, d) if d.kind == "SCR" else [],
                      "ui_records": (judge.ui_records(d) or {}) if d.kind == "SCR" else {},
                      "screen_none": screen_none(d) if d.kind == "FN" else "",
+                     "device": _ws((d.header or {}).get(MAP_DEVICE_KEY, "")) if d.kind == "MAP" else "",
                      "target": d.target() if d.kind == "TR" else "",
                      "verdict": d.first("판정") if d.kind == "TR" else d.first("권고") if d.kind == "PRE" else "",
                      "referrers": [f.id for f in judge.features_referring(d.id)] if d.kind == "POL" and d.id else [],
@@ -3163,7 +3379,9 @@ def render_view(root, judge):
     rev = git_rev(root)
     names = {x["id"]: x["name"] for x in docs if x["id"]}
     names.update({r["id"]: r["name"] for x in docs for r in x.get("req_detail", [])})
-    return {"site": "%s 기획 문서" % root.name, "project": root.name, "docs": docs, "pages": pages, "anchors": anchors,
+    # 용어 — 폐기가 아닌 용어 정의서의 용어와 뜻. 문서별 화면은 만들지 않고 한 권 기획서의 용어 장만 쓴다 (스펙 0224)
+    terms = [{"term": t, "meaning": m} for d in judge.docs if d.kind == "GLS" and d.state != "폐기" for t, m in judge.terms(d) if t and m]
+    return {"site": "%s 기획 문서" % root.name, "project": root.name, "docs": docs, "pages": pages, "anchors": anchors, "terms": terms,
             "names": names,
             "fails": list(judge.fails), "notes": list(judge.notes), "size_reqs": judge.size_requirements(),
             "handoff_ok": judge.head_ok, "handoff_why": judge.head_why,
@@ -3257,7 +3475,34 @@ def _render_dir_problem(root, out):
     return ""
 
 
-def render(root, judge, json_out, skip):
+def output_setting(root):
+    """프로젝트 설정의 기획서 결과물 — {"kind": HTML|Figma, "figma": 파일 주소, "unknown": 읽지 못한 값}.
+
+    절이나 `결과물:` 줄이 없으면 HTML 이다. 값이 HTML·Figma 가 아니면 HTML 로 보고 그 값을 unknown 에 담는다."""
+    out = {"kind": OUTPUT_KINDS["html"], "figma": "", "unknown": ""}
+    try:
+        text = (root / "claude_docs" / "project.md").read_text(encoding="utf-8")
+    except OSError:
+        return out
+    body = re.search(r"^## %s[ \t]*\n(.*?)(?=^## |\Z)" % re.escape(OUTPUT_SECTION), text, re.M | re.S)
+    if not body:
+        return out
+    for line in body.group(1).splitlines():
+        key, sep, val = line.strip().lstrip("-").strip().partition(":")
+        val = val.strip().strip("`")
+        if not sep or not val:
+            continue
+        if key.strip() == OUTPUT_KEY:
+            if val.lower() in OUTPUT_KINDS:
+                out["kind"] = OUTPUT_KINDS[val.lower()]
+            else:
+                out["unknown"] = val
+        elif key.strip() == OUTPUT_FILE_KEY:
+            out["figma"] = val
+    return out
+
+
+def render(root, judge, json_out, skip, figma=False):
     assets, missing = _shell_assets()
     if missing:
         return skip("화면 셸 자산이 없다 — %s" % ", ".join(missing))
@@ -3270,22 +3515,29 @@ def render(root, judge, json_out, skip):
     why = _render_dir_problem(root, out)
     if why:
         return skip(why)
-    files = {"index.html": render_planning.index_page(view), "checks.html": render_planning.checks_page(view),
-             "documents.html": render_planning.documents_page(view)}
+    # 첫 화면은 한 권이다. 한 권에 실리는 문서의 화면은 따로 만들지 않고, 작성자가 보는 문서 목록·검증 자료와 한 권에 싣지 않는
+    # 문서(비기능 요구서·검토서)의 화면만 만든다 (스펙 0226). 화면 배치의 그림은 planning.css 위에 한 권의 스타일을 얹어 그린다
+    prev, edition = working_edition(root, judge)
+    edition["docs"] = DOCUMENTS_FILE
+    files = {BOOK_FILE: _book_html(view, assets, prev, edition), "checks.html": render_planning.checks_page(view),
+             DOCUMENTS_FILE: render_planning.documents_page(view)}
     for doc in view["docs"]:
-        files[doc["page"]] = render_planning.doc_page(view, doc)
-        if doc["kind"] == "SCR":
-            files[render_planning.detail_page(doc["page"])] = render_planning.scr_detail_page(view, doc)
-        for r in doc.get("req_detail", []):
-            files[r["page"]] = render_planning.req_page(view, doc, r)
-        if doc["kind"] == "RQD" and doc.get("questions"):
-            files[render_planning.questions_page(doc["page"])] = render_planning.rqd_questions_page(view, doc)
+        if doc["kind"] not in BOOK_KINDS:
+            files[doc["page"]] = render_planning.doc_page(view, doc)
+    pages = len(files)
+    setting = output_setting(root)
+    want, figma = figma or setting["kind"] == OUTPUT_KINDS["figma"], {}
+    if want:
+        figma = render_book.figma_export(view, assets["book.css"].read_text(encoding="utf-8"),
+                                         assets["planning.css"].read_text(encoding="utf-8"), prev, edition)
+        files.update({"%s/%s" % (FIGMA_DIR, n): text for n, text in figma.items()})
     try:
         if out.exists():
             shutil.rmtree(out)
         (out / "assets").mkdir(parents=True)
         for n, p in assets.items():
-            (out / "assets" / n).write_bytes(p.read_bytes())
+            if n not in BOOK_ASSETS:
+                (out / "assets" / n).write_bytes(p.read_bytes())
         for rel, text in files.items():
             f = out / rel
             f.parent.mkdir(parents=True, exist_ok=True)
@@ -3298,8 +3550,25 @@ def render(root, judge, json_out, skip):
         _emit("주의", c, i, r, m)
     index = (out / "index.html").as_posix()
     print()
-    print("  화면  %s (%d개)" % (index, len(files)))
+    print("  화면  %s (%d개) — 첫 화면이 기획서 한 권이다" % (index, pages))
+    if figma:
+        print("  Figma 묶음  %s (HTML %d개) — 넣는 순서는 %s 의 pages 와 그 안의 parts 다" % (
+            (out / FIGMA_DIR).as_posix(), sum(n.endswith(".html") for n in figma), "frames.json"))
+        if not json.loads(figma["frames.json"])["fit"]:
+            print("  참고  장의 높이를 잴 브라우저(Edge·Chrome)를 찾지 못해 글의 양으로 어림해 나눴다 — 프레임 높이가 같지 않다")
     print("== 결과: 문서 %d / 실패 %d / 주의 %d ==" % (len(judge.docs), len(judge.fails), len(judge.notes)))
     code = EXIT_FAILURE if judge.fails else EXIT_OK
-    write_json(json_out, "render", judge, code, {"render": {"index": index, "pages": len(files)}})
+    if setting["unknown"]:
+        print("  참고  %s 의 `%s: %s` 를 읽지 못했다 — HTML 로 만들었다. 값은 HTML 이나 Figma 다" % (
+            "claude_docs/project.md", OUTPUT_KEY, setting["unknown"]))
+    if setting["kind"] == OUTPUT_KINDS["figma"]:
+        print("  결과물  Figma — %s" % (setting["figma"] or "파일을 아직 정하지 않았다. `%s:` 줄에 주소를 적는다" % OUTPUT_FILE_KEY))
+        print("          넣는 절차는 plan-docs-check 스킬의 `## Figma 로 내보내기` 다")
+    else:
+        print("  결과물  HTML")
+    extra = {"index": index, "pages": pages, "book": (out / BOOK_FILE).as_posix(),
+             "output": {"kind": setting["kind"], "figma": setting["figma"]}}
+    if figma:
+        extra["figma"] = (out / FIGMA_DIR).as_posix()
+    write_json(json_out, "render", judge, code, {"render": extra})
     return code

@@ -401,6 +401,18 @@ details.pl-fold[open] > summary { border-bottom: 1px solid var(--line); }
 .lo-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--pl-lo-soft); border-radius: 4px; }
 .lo-item { padding: 6px 8px; border-bottom: 1px solid var(--pl-lo-soft); position: relative; }
 .lo-list > .lo-item:last-child { border-bottom: 0; }
+/* 칸을 나눈 항목 — 제목 한 줄, 그 아래 꼬리표와 보조 글 한 줄, 버튼은 오른쪽이다 (스펙 0223) */
+.lo-item--cells { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lo-item-main { display: grid; gap: 2px; min-width: 0; }
+.lo-item-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--pl-lo-small); color: var(--pl-lo-muted); }
+.lo-chip { font-style: normal; border: 1px solid var(--pl-lo-soft); border-radius: 8px; padding: 0 6px; color: var(--pl-lo-ink); }
+/* 말풍선 — 사용자의 말은 오른쪽, 상대의 말은 왼쪽이고 이름을 위에 적는다 (스펙 0223) */
+.lo-bubble { display: grid; gap: 2px; max-width: 78%; }
+.lo-bubble p { margin: 0; border: 1px solid var(--pl-lo-ink); border-radius: 12px; padding: 6px 10px; }
+.lo-bubble--me { justify-self: end; align-self: flex-end; margin-left: auto; }
+.lo-bubble--me p { background: var(--pl-lo-fill); }
+.lo-bubble--other { justify-self: start; align-self: flex-start; }
+.lo-who { font-size: var(--pl-lo-tiny); color: var(--pl-lo-muted); }
 .lo-timetable .pl-wf-bar { background: var(--pl-lo-fill); border-color: var(--pl-lo-muted); color: var(--pl-lo-ink); }
 .lo-flow { display: flex; flex-wrap: wrap; gap: var(--pl-s2); align-items: stretch; }
 .lo-flow-col { flex: 1 1 200px; border: 1px solid var(--line); border-radius: var(--pl-radius); padding: var(--pl-s2) var(--pl-s3); }
