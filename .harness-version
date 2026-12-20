@@ -1,4 +1,4 @@
 # harness-version — install.sh 가 기록한다. 손으로 고치지 않는다 (integrity-check 가 판독).
 version=1.49.0
-rev=cbf8e58d
+rev=68431e35
 date=2026-12-20

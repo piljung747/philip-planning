@@ -69,6 +69,11 @@ FIGMA_CSS = (
     ".stage{position:relative}.vcap{margin:0;padding:8px 14px 0;font-size:13px;color:var(--sub)}"
     ".band{height:34px;margin:0 14px;border-radius:6px;background:var(--ink);color:#fff;font:600 14px/34px sans-serif;text-align:center}"
     ".band.up{margin-top:6px;margin-bottom:8px}.band.down{margin-top:8px}.win{overflow:hidden}"
+    # 폰 안의 절취선 — 이 장에 보이지 않는 영역은 숨기고, 위아래로 이어지는 자리를 폰 화면 안에 알린다
+    ".cut-off{display:none !important}.cut{flex:none;position:relative;height:26px;margin:0 !important;padding:0 !important;"
+    "background:#f1f5f9;color:#475569;font:600 11px/26px sans-serif;text-align:center}.cut.down{margin-top:auto !important}"
+    ".cut.down+*{margin-top:0 !important}.cut svg{position:absolute;left:0;width:100%;height:8px}.cut.up svg{bottom:-4px}"
+    ".cut.down svg{top:-4px}"
     ".divider .in{background:#111827;color:#fff;padding:120px 120px 40px}.divider .in>footer{border-top-color:#374151;color:#9ca3af}"
     ".divider .in>footer b{color:#fff}.dv p.k{margin:0;font-size:26px;color:#9ca3af}.dv h1{margin:8px 0 14px;font-size:68px}"
     ".dv .bar{width:96px;height:5px;background:var(--accent);margin-bottom:44px}.dv dl{display:grid;grid-template-columns:repeat(3,1fr);"
@@ -920,7 +925,65 @@ PAGINATE_JS = r"""(function () {
     var stage = s.querySelector('.stage'), frame = stage.querySelector('.phone, .pcframe'), BAND = 34;
     if (tb) empty(tb);
     var wins = [{ top: 0, ns: null }];
-    if (clip(s, stage)) {
+    // 모바일 화면 — 폰의 크기는 그대로 두고 안의 내용만 넘긴다. 상단과 아래 고정은 장마다 제자리에 있고, 그 사이의 영역을 통째로
+    // 폰 한 화면에 들어가는 만큼씩 보이며, 폰 안의 절취선으로 위아래로 이어진다고 알린다 (요청자 2026-12-20)
+    function units(x) { return all(x, '[data-u]').sort(function (p, q) { return p.getAttribute('data-u') - q.getAttribute('data-u'); }); }
+    function show(x, a, b, up, down) {
+      var us = units(x), scr = x.querySelector('.stage .lo-screen'), host = scr.querySelector('[data-u-host]') || scr;
+      all(x, '.cut').forEach(function (e) { e.parentNode.removeChild(e); });
+      us.forEach(function (u, k) { u.classList.toggle('cut-off', k < a || k >= b); });
+      var body = [].slice.call(host.children).filter(function (e) { return e.hasAttribute('data-u-body'); });
+      [['up', up, '↑ 위에서 이어짐', body[0]], ['down', down, '↓ 아래로 이어짐', body[body.length - 1].nextSibling]].forEach(function (c) {
+        if (!c[1]) return;
+        var el = document.createElement('div'); el.className = 'cut ' + c[0];
+        el.innerHTML = '<svg viewBox="0 0 360 8" preserveAspectRatio="none"><polyline fill="none" stroke="#64748b" stroke-width="1.5" points="'
+          + Array.apply(null, Array(31)).map(function (_, k) { return (k * 12) + ',' + (k % 2 ? 1 : 7); }).join(' ') + '"/></svg><span>' + c[2] + '</span>';
+        host.insertBefore(el, c[3]);
+      });
+    }
+    var fold = null, scr0 = frame.matches('.phone:not(.part)') && tall(s) ? frame.querySelector('.lo-screen') : null;
+    if (scr0) {
+      var host = scr0.children.length === 1 && scr0.firstElementChild.classList.contains('lo-area') ? scr0.firstElementChild : scr0;
+      var kids = [].slice.call(host.children).filter(function (e) { return getComputedStyle(e).position !== 'absolute'; });
+      while (kids.length && kids[0].getAttribute('data-area') === '상단') kids.shift();
+      while (kids.length && kids[kids.length - 1].matches('.lo-a-sticky, .lo-menu')) kids.pop();
+      function flow(e) { return [].slice.call(e.children).filter(function (c) { return getComputedStyle(c).position !== 'absolute'; }); }
+      function seenIn(q, k, seen) {
+        var out = all(frame, q).filter(function (e) { return e.offsetParent !== null; }).map(function (e) { return e.getAttribute(k); })
+          .filter(function (n) { return !seen[n]; });
+        out.forEach(function (n) { seen[n] = 1; });
+        return out;
+      }
+      if (kids.length) {
+        var P = parseFloat(getComputedStyle(scr0).minHeight) || scr0.offsetHeight, us = kids.slice();
+        if (host !== scr0) host.setAttribute('data-u-host', '');
+        kids.forEach(function (e) { e.setAttribute('data-u-body', ''); });
+        us.forEach(function (e, k) { e.setAttribute('data-u', k); });
+        fold = []; var a = 0, seenN = {}, seenS = {};
+        while (a < us.length) {
+          var b = us.length;
+          show(s, a, b, a > 0, false);
+          while (scr0.offsetHeight > P + 1) {
+            if (b > a + 1) { b--; show(s, a, b, a > 0, true); continue; }
+            // 영역 하나가 폰 한 화면보다 길면 그 안의 것을 단위로 삼는다
+            var inner = flow(us[a]);
+            if (inner.length < 2) break;
+            us[a].removeAttribute('data-u'); us[a].classList.remove('cut-off');
+            us.splice.apply(us, [a, 1].concat(inner));
+            us.forEach(function (e, k) { e.setAttribute('data-u', k); });
+            b = us.length; show(s, a, b, a > 0, false);
+          }
+          fold.push({ a: a, b: b, ns: seenIn('[data-lo-note]', 'data-lo-note', seenN), ss: seenIn('[data-lo-sub]', 'data-lo-sub', seenS) }); a = b;
+        }
+        if (fold.length > 1) wins = fold;
+        else {
+          all(s, '.cut').forEach(function (e) { e.parentNode.removeChild(e); });
+          all(s, '[data-u]').forEach(function (e) { e.classList.remove('cut-off'); e.removeAttribute('data-u'); });
+          fold = null;
+        }
+      }
+    }
+    if (!fold && clip(s, stage)) {
       var room = stage.clientHeight - frame.offsetTop - (BAND + 8) * 2 - 18, total = frame.offsetHeight, base = frame.getBoundingClientRect().top;
       var areas = all(frame, '[data-lo-note]').filter(function (e) { return !e.parentNode.closest('[data-lo-note]'); }).map(function (e) {
         var r = e.getBoundingClientRect(); return { n: e.getAttribute('data-lo-note'), top: r.top - base, bottom: r.bottom - base };
@@ -935,6 +998,7 @@ PAGINATE_JS = r"""(function () {
       wins.forEach(function (w, i) { w.h = Math.min(room, (i < wins.length - 1 ? wins[i + 1].top : total) - w.top); });
     }
     function place(x, i) {
+      if (fold) { show(x, wins[i].a, wins[i].b, i > 0, i < wins.length - 1); return; }
       if (wins.length < 2) return;
       var st = x.querySelector('.stage'), f = st.querySelector('.phone, .pcframe');
       // 띠는 화면을 덮지 않고 창의 위아래에 제 자리를 차지한다 (요청자 2026-12-20)
@@ -981,6 +1045,8 @@ PAGINATE_JS = r"""(function () {
       var own = rows.filter(function (r) {
         var n = r.getAttribute('data-n');
         if (!w.ns) return true;
+        var k = r.getAttribute('data-s');
+        if (w.ss && k && wins.some(function (o) { return o.ss.indexOf(k) >= 0; })) return w.ss.indexOf(k) >= 0;   // 요소의 줄은 그 요소가 보이는 장에 싣는다
         if (w.ns.indexOf(n) >= 0) return true;
         return i === wins.length - 1 && !wins.some(function (o) { return o.ns.indexOf(n) >= 0; });   // 기본 화면에 없는 번호는 마지막 창에 싣는다
       });
