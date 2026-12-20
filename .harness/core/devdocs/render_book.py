@@ -40,6 +40,7 @@ SCR_RX = re.compile(r"SCR-\d{3}")
 MV_RX = re.compile(r"MV-\d{2,3}")
 COMMON_GROUP = "공통 정의"
 ENTRY_KIND = "진입"      # 화면 상태 표의 종류 — 그 화면에 들어왔을 때의 상태다
+INPUT_RULES = "공통 입력 규칙"   # 화면 구조 문서의 절 이름이자 공통 정의의 장 이름 (스펙 0229)
 COMMON_MIN = 2          # 이 수 이상의 화면에 같은 이름으로 있는 상태를 공통 상태로 싣는다
 REF_RX = re.compile(r"\s*\((?:답변 )?Q-\d{2,3}[^)]*\)|\s*\((?:FN|POL|REQ)-\d{3}[^)]*\)|`")
 TBD_RX = re.compile(r"\[미결정(?::\s*([^\]]+))?\]")
@@ -85,7 +86,17 @@ FIGMA_CSS = (
     ".xo{display:block;position:absolute;left:-3px;top:-3px;right:-3px;bottom:-3px;border:1.5px dashed #475569;border-radius:8px}"
     ".phone [data-lo-note],.pcframe [data-lo-note]{outline:0}"
     '.tr-g li i::after{content:"►";border:0;top:-9px;right:-3px;font:400 12px/18px sans-serif;color:#64748b}'
-    ".t.desc tbody tr{cursor:default}.t.desc .dl+.dl{margin-top:8px;font-size:15px}")
+    ".t.desc tbody tr{cursor:default}.t.desc .dl+.dl{margin-top:8px;font-size:15px}"
+    # 장마다 그 장이 설명하는 영역과 요소만 강조하고 나머지는 흐리게 둔다 (요청자 2026-12-20). 테두리는 요소로 둔다(변환이 outline 을 옮기지 않는다)
+    ".fx-dim{opacity:.28}.fx-dim>.xn{background:#94a3b8}.fx-on{background:#eff6ff}"
+    ".fx-on>.xo{border:2.5px solid #2563eb;left:-5px;top:-5px;right:-5px;bottom:-5px}.fx-on.fx-part>.xo{border:2px dashed #2563eb}"
+    ".fx-on>.xn{background:#2563eb;width:28px;height:28px;line-height:28px;font-size:15px;left:-40px;top:6px}"
+    ".xs{display:block;position:absolute;left:-5px;top:-5px;right:-5px;bottom:-5px;border:2.5px solid #2563eb;border-radius:9px}"
+    ".fx-off{opacity:.35}.t.desc tbody tr:not(.c-add):not(.c-mod):not(.c-del) .no,.t.desc tbody tr:not(.c-add):not(.c-mod):not(.c-del) .sno"
+    "{background:#2563eb;color:#fff}"
+    ".t.desc tr.ctx td{background:#eff6ff;color:#1e40af;font-size:14px;font-weight:600;padding:6px 10px}.t.desc tr.ctx .no{margin-right:8px}"
+    ".cont-k{font-size:12px;font-weight:400;color:var(--sub)}"
+    ".desc-note{margin-left:12px;font-size:13px;font-weight:400;color:var(--sub)}")
 
 
 def _clean(text):
@@ -594,8 +605,8 @@ class Book:
             rows, count = self._desc(lay, dev, ctx, sid)
             chips = "".join('<em class="c-%s">%s %d</em>' % (k, ST_WORDS[k], count[k]) for k in ("same", "add", "mod", "del") if count.get(k))
             self.slide("화면 설계", "", self._meta(sid) + '<div class="sb" data-scr="%s"><div><h2>화면</h2><div class="stage">%s%s</div></div>'
-                       '<div><h2>디스크립션%s</h2>%s</div></div>' % (
-                           h(sid), sizes, self._frame(base, ctx, dev), '<span class="cnt">%s</span>' % chips if chips else "",
+                       '<div><h2>디스크립션%s%s</h2>%s</div></div>' % (
+                           h(sid), sizes, self._frame(base, ctx, dev), '<span class="cnt">%s</span>' % chips if chips else "", self._rules_note(),
                            '<table class="t desc"><thead><tr><th>No</th><th>항목</th><th>설명</th></tr></thead><tbody>%s</tbody></table>'
                            % "".join(r for r, _ in rows) if rows else '<p class="note">번호를 붙인 설명이 없다.</p>'),
                        cls="scr", anchor=sid)
@@ -629,6 +640,15 @@ class Book:
                     "<tr><td><b>%s</b></td><td>%s</td><td>%s</td></tr>" % (
                         h(r.get("상태", "")), h(_clean(r.get("언제", ""))), h(_clean(r.get("보이는 것", "")))) for r in quiet))
 
+    def input_rules(self):
+        """화면 구조 문서의 `## 공통 입력 규칙` 의 항목들 (스펙 0229). 없으면 빈 목록이다."""
+        return [_clean(rp._plain(re.sub(r"^\s*[-*]\s+", "", l))) for m in self.by("MAP") for l in rp._sec(m, INPUT_RULES)
+                if re.match(r"\s*[-*]\s+", l)]
+
+    def _rules_note(self):
+        """공통 입력 규칙이 있는 기획서에서 설명 표의 머리에 붙이는 글 — 설명에 없는 것이 빠진 것이 아니라 공통 규칙을 따르는 것임을 알린다."""
+        return '<small class="desc-note">%s을 따른다. 다른 것만 적었다</small>' % INPUT_RULES if self.input_rules() else ""
+
     def _common(self):
         """옮길 장의 공통 정의 — 모든 화면에 걸친 공통 요소(화면 구조 문서)와 여러 화면에 같은 이름으로 있는 상태다. 화면마다
         되풀이되는 것을 한곳에서 읽게 한다 (참고 기획서의 공통 상태 장, ADR h0184)."""
@@ -637,6 +657,12 @@ class Book:
         if notes:
             self.slide(COMMON_GROUP, "공통 요소", '<p class="note top">모든 화면에 걸쳐 같은 것이다. 화면마다 되풀이해 적지 않는다.</p>'
                        '<ul class="commons">%s</ul>' % "".join("<li>%s</li>" % self._scr_text(x) for x in notes), frame="공통 요소")
+        rules = self.input_rules()
+        if rules:
+            self.slide(COMMON_GROUP, INPUT_RULES, '<p class="note top">입력과 버튼에 두루 걸리는 규칙이다. 화면의 설명에는 이 규칙과 다른 것만 '
+                       '적는다.</p><ul class="commons">%s</ul>' % "".join(
+                           "<li>%s</li>" % re.sub(r"^([^:：]{1,8})[:：]\s*", r"<b>\1</b> · ", self._scr_text(x), count=1) for x in rules),
+                       frame=INPUT_RULES)
         found = {}
         for sid, (dev, base, others, lay) in self.design.items():
             scr = self.scrs[sid]
@@ -690,8 +716,8 @@ class Book:
                 of = " (%d/%d)" % (no, len(pages)) if len(pages) > 1 else ""
                 self.slide("화면 설계", "", legend + self._meta(sid, label, note, of)
                            + '<div class="sb" data-scr="%s"><div><h2>화면</h2><div class="stage"><p class="vcap">%s</p>%s</div></div>'
-                           '<div><h2>디스크립션</h2>%s</div></div>' % (
-                               h(sid), h(cap), frame,
+                           '<div><h2>디스크립션%s</h2>%s</div></div>' % (
+                               h(sid), h(cap), frame, self._rules_note(),
                                '<table class="t desc"><thead><tr><th>No</th><th>항목</th><th>설명</th></tr></thead><tbody>%s</tbody></table>'
                                % "".join(part) if part else '<p class="note">번호를 붙인 설명이 없다.</p>'),
                            cls=cls, anchor=anchor if no == 1 else "%s-p%d" % (anchor, no), frame=name + of, row=line)
@@ -917,6 +943,35 @@ PAGINATE_JS = r"""(function () {
       });
     }
     var pages = [], cur = s, blank = null;
+    function real(t) { return t.querySelectorAll('tr:not(.ctx)').length; }
+    function nameOf(n) {
+      var r = rows.filter(function (x) { return x.getAttribute('data-n') === n && !x.getAttribute('data-s'); })[0], b = r && r.querySelector('b');
+      return b ? b.textContent : '';
+    }
+    // 장이 요소의 줄로 시작하면 어느 영역의 요소인지 한 줄로 알린다
+    function put(t, r) {
+      if (!t.children.length && r.getAttribute('data-s')) {
+        var c = document.createElement('tr'), td = document.createElement('td'), no = document.createElement('span'), b = document.createElement('b');
+        c.className = 'ctx'; td.colSpan = 3; no.className = 'no'; no.textContent = r.getAttribute('data-n'); b.textContent = nameOf(r.getAttribute('data-n'));
+        td.appendChild(no); td.appendChild(b); td.appendChild(document.createTextNode(' 영역에서 이어짐'));
+        c.appendChild(td); t.appendChild(c);
+      }
+      t.appendChild(r);
+    }
+    // 넘치는 줄을 항목에서 나눈다. 뒤의 항목을 넘치지 않을 때까지 떼어 이어지는 줄로 돌려준다. 나눌 수 없으면 null 이다
+    function split(x, r) {
+      var lis = all(r, '.dl > li'), taken = [];
+      if (lis.length < 4) return null;
+      while (tall(x) && lis.length - taken.length > 2) { var li = lis[lis.length - 1 - taken.length]; taken.push([li, li.parentNode]); li.parentNode.removeChild(li); }
+      if (tall(x) || !taken.length) { taken.reverse().forEach(function (t) { t[1].appendChild(t[0]); }); return null; }
+      var rest = r.cloneNode(true), src = all(r, '.dl'), dst = all(rest, '.dl');
+      all(rest, '.dl > li, .tags').forEach(function (e) { e.parentNode.removeChild(e); });
+      taken.reverse().forEach(function (t) { dst[src.indexOf(t[1])].appendChild(t[0]); });
+      dst.concat(src).forEach(function (d) { if (!d.children.length) d.parentNode.removeChild(d); });
+      rest.classList.add('cont');
+      var k = document.createElement('span'); k.className = 'cont-k'; k.textContent = ' (이어짐)'; rest.children[1].appendChild(k);
+      return rest;
+    }
     wins.forEach(function (w, i) {
       var own = rows.filter(function (r) {
         var n = r.getAttribute('data-n');
@@ -927,18 +982,49 @@ PAGINATE_JS = r"""(function () {
       if (pages.length) { cur = after(cur); all(cur, '.band').forEach(function (e) { e.parentNode.removeChild(e); }); }
       tb = cur.querySelector('.t.desc tbody'); if (tb) empty(tb);
       place(cur, i); pages.push(cur);
-      own.forEach(function (r) {
-        tb.appendChild(r);
-        if (!tall(cur) || tb.children.length < 2) return;
-        tb.removeChild(r);
-        var last = tb.lastElementChild, moved = [];
-        if (r.classList.contains('sub') && !last.classList.contains('sub') && tb.children.length > 1) { tb.removeChild(last); moved.push(last); }
+      var queue = own.slice();
+      while (queue.length) {
+        var r = queue.shift();
+        put(tb, r);
+        if (!tall(cur)) continue;
+        var rest = split(cur, r), moved = [];
+        if (!rest) {
+          if (real(tb) < 2) continue;
+          tb.removeChild(r);
+          var last = tb.lastElementChild;
+          if (r.classList.contains('sub') && !last.classList.contains('sub') && !last.classList.contains('ctx') && real(tb) > 1) { tb.removeChild(last); moved.push(last); }
+          moved.push(r);
+        } else moved.push(rest);
         cur = after(cur); tb = cur.querySelector('.t.desc tbody'); empty(tb);
-        moved.concat([r]).forEach(function (x) { tb.appendChild(x); });
+        queue = moved.concat(queue);
         pages.push(cur);
-      });
+      }
     });
     label(pages, function (x) { return x.querySelector('.meta td b'); });
+    // 장마다 그 장의 설명이 가리키는 영역과 요소만 강조한다. 설명의 줄이 없는 장은 그대로 둔다
+    pages.forEach(function (x) {
+      var f = x.querySelector('.stage .phone, .stage .pcframe'), t = x.querySelector('.t.desc tbody');
+      if (!f || !t) return;
+      var areas = {}, subs = {}, whole = {};
+      [].slice.call(t.children).forEach(function (r) {
+        var n = r.getAttribute('data-n'), k = r.getAttribute('data-s');
+        if (!n || r.classList.contains('ctx')) return;
+        areas[n] = 1; if (k) subs[k] = 1; else whole[n] = 1;
+      });
+      if (!Object.keys(areas).length) return;
+      all(f, '[data-lo-note]').forEach(function (a) {
+        var n = a.getAttribute('data-lo-note');
+        if (!areas[n]) {
+          if (!all(a, '[data-lo-note]').some(function (e) { return areas[e.getAttribute('data-lo-note')]; })) a.classList.add('fx-dim');
+          return;
+        }
+        a.classList.add('fx-on'); if (!whole[n]) a.classList.add('fx-part');
+        all(a, '[data-lo-sub]').forEach(function (e) {
+          if (subs[e.getAttribute('data-lo-sub')]) { var m = document.createElement('i'); m.className = 'xs'; e.appendChild(m); }
+          else if (!whole[n]) e.classList.add('fx-off');
+        });
+      });
+    });
   });
   all(document, '.slide:not(.scr)').forEach(function (s) {
     pack(s, '.tr-all', title);

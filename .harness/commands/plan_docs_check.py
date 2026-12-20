@@ -155,10 +155,10 @@ KIND_DIR = {"FN": "features", "POL": "policies", "NFR": "nonfunctional", "RQD": 
 OPTIONAL_SECTIONS = {"FN": ("기능 설명", "업무 영역", "흐름 요약", "핵심 제한", "화면"), "POL": ("주요 제한",),
                      "RQD": ("서비스 요약",), "SCR": ("정보 순서", "수행 기능", "사용 흐름", "화면 배치", "해당 없는 상태", "작은 화면",
                                                     "UX 적용", "UI 결정", "오류 처리", "결정 기록"),
-                     "MAP": ("작업별 이동", "조건에 따른 이동")}
+                     "MAP": ("작업별 이동", "조건에 따른 이동", "공통 입력 규칙")}
 # 없어도 주의를 내지 않는 선택 절 — 필요할 때만 쓰고, 필요 여부는 판정기가 따로 본다 (스펙 0114)
 QUIET_OPTIONAL = {"화면", "정보 순서", "수행 기능", "화면 배치", "해당 없는 상태", "작은 화면", "UX 적용", "UI 결정", "오류 처리",
-                  "결정 기록"}
+                  "결정 기록", "공통 입력 규칙"}
 # 선택 절이 없을 때의 주의 — 없어도 FAIL 이 아니다. 흐름 요약은 그림을 그릴 때만 알린다 (스펙 0108)
 OPTIONAL_NOTES = {"사용 흐름": "사용자가 하는 일의 차례와 그 단계에서 생기는 상태가 문서에 없다. 사용자가 하는 일을 단계마다 한 문장으로 쓰고 "
                                "`- 상태:` 로 그 단계에서 생기는 상태를 든다(스펙 0133)",
@@ -266,7 +266,12 @@ GLS_SECTIONS = ["용어 정의서 ID", "이름", "상태", "용어"]
 GLS_HEADER = ["ID", "상태"]
 GLS_TABLE = ["용어", "뜻"]
 GLS_TERMS = "용어"
-MAP_SECTIONS = ["화면 구조 ID", "이름", "상태", "메뉴 구조", "화면 흐름", "작업별 이동", "조건에 따른 이동", "나누는 기준", "공통 요소"]
+MAP_SECTIONS = ["화면 구조 ID", "이름", "상태", "메뉴 구조", "화면 흐름", "작업별 이동", "조건에 따른 이동", "나누는 기준", "공통 요소",
+                "공통 입력 규칙"]
+# 화면 구조 문서의 선택 절 — 입력과 버튼에 두루 걸리는 규칙을 `- 항목 이름: 규칙` 으로 한 번 적는다. 이 절이 정한 항목은 화면 정의서의
+# 설명에 되풀이하지 않고 다른 것만 적는다 (스펙 0229)
+COMMON_RULES_SEC = "공통 입력 규칙"
+COMMON_RULE_RX = re.compile(r"\s*[-*]\s+([^:：]{1,8})[:：]\s*\S")
 MAP_HEADER = ["ID", "상태"]
 # 화면 구조 문서 머리표의 선택 칸 — 서비스가 대상으로 삼는 기기다. 없으면 첫 값이다 (스펙 0214 · ADR h0181)
 MAP_DEVICE_KEY = "대상 기기"
@@ -1733,6 +1738,13 @@ class Judge:
                             self._q_ans.setdefault(c[0], c[3].strip())
         return self._q_ans
 
+    def common_rules(self):
+        """화면 구조 문서의 `## 공통 입력 규칙` 이 정한 항목 이름들. 절이 없거나 문서가 폐기면 빈 집합이다 (스펙 0229)."""
+        if getattr(self, "_common_rules", None) is None:
+            self._common_rules = {m.group(1).strip() for d in self.docs if d.kind == "MAP" and d.state != "폐기"
+                                  for l in d.by.get(COMMON_RULES_SEC, []) for m in [COMMON_RULE_RX.match(l)] if m}
+        return self._common_rules
+
     def mobile_only(self):
         """화면 구조 문서가 대상 기기를 `모바일` 로 선언했는가. 선언이 없거나 문서가 폐기면 PC 와 모바일이다 (스펙 0214)."""
         return any(d.kind == "MAP" and d.state != "폐기" and _ws((d.header or {}).get(MAP_DEVICE_KEY, "")) == MAP_DEVICES[1]
@@ -2115,7 +2127,8 @@ class Judge:
                     lack = [k for k in ("검증", "오류") if k not in keys]
                     # 오류를 보이는 입력은 그 오류가 언제 사라지는지도 쓴다. 값이 바뀐 것과 조건이 풀린 것은 다르다 (스펙 0131)
                     errs = [v for k, v in (x or {}).get("items", []) if k == "오류"]
-                    if x and errs and not all(NO_ERROR_RX.search(v) for v in errs) and "해제" not in keys:
+                    if (x and errs and not all(NO_ERROR_RX.search(v) for v in errs) and "해제" not in keys
+                            and "해제" not in self.common_rules()):
                         release.setdefault(n, label)
                     if x and lack and node.get("flag") != "비활성":
                         thin.setdefault(n, "%s번 `%s` 설명에 %s 이 없다" % (n, label, "·".join(lack)))
@@ -2632,9 +2645,13 @@ class Judge:
         `(제안 UI-13)` 은 정하지 않은 결정이어야 하고, 정하지 않은 결정을 근거로 든 설명의 대상은 그 제안 표시 안에 있어야 한다.
         쓸 수 없게 그린 대상의 설명에는 `제한` 항목이 있어야 한다. 시안 변형(`제안 UI-01`)은 화면 전체가 제안이라 따로 표시하지 않는다."""
         open_ = {k for k, x in dec.items() if x.get("결정") in OPEN_UI}
+        st = d.table("화면 상태") or []
+        busy = {dict(zip(st[0], r)).get("상태", "") for r in st[1:] if dict(zip(st[0], r)).get("종류") == "처리 중"} if st else set()
         for v in lay["variants"]:
             where = "`### %s · %s`" % (v["state"], v["device"])
             sketch = PROPOSAL_RX.match(v["state"])
+            # 처리 중 상태에서 쓸 수 없게 그린 것은 공통 입력 규칙이 `제한` 을 정했으면 설명에 되풀이하지 않는다 (스펙 0229)
+            by_rule = v["state"] in busy and "제한" in self.common_rules()
             for node, _ in tags(v):
                 for tag in node.get("tag") or []:
                     if tag not in open_:
@@ -2651,7 +2668,7 @@ class Judge:
                                   % (where, n, "·".join(missing), missing[0]))
                     disabled = node.get("flag") == "비활성" or (node["kind"] in ("행", "항목") and any(
                         b.group(2) == "비활성" and b.group(3) == n for b in BTN_RX.finditer(node["text"])))
-                    if disabled and not any(k == "제한" for k, _ in x["items"]):
+                    if disabled and not by_rule and not any(k == "제한" for k, _ in x["items"]):
                         self.fail("D12", d.id, d.rel, "%s 의 %s번을 쓸 수 없게 그렸는데 설명에 `- 제한:` 이 없다" % (where, n))
         for n, x in lay["notes"].items():
             for k, val in x["items"]:
