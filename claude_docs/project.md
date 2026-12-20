@@ -14,6 +14,14 @@
 
 기획 문서는 `docs/planning/` 아래에 둔다. 문서별 위치와 작성 규칙은 `claude_docs/conventions/planning-docs.md` 의 `## 파일과 디렉토리` 절이 정한다.
 
+## 기획서 결과물
+
+요청자가 받는 기획서의 형식이다. 기획을 시작할 때 한 번 정한다. `결과물` 은 `HTML` 이나 `Figma` 다.
+`Figma` 이면 `Figma 파일` 에 그 파일의 주소를 적는다(`claude_docs/conventions/planning-html.md` `## 결과물`).
+
+- 결과물: Figma
+- Figma 파일: https://www.figma.com/design/DHXC2aGvqhOVdGjoa1HY3W
+
 ## 개발 저장소
 
 `/link-dev` 가 쓴다. 기획 저장소가 읽기만 하는 개발 저장소다. 상대 경로는 이 저장소 루트 기준이다.
