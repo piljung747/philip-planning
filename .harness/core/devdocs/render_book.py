@@ -475,15 +475,20 @@ class Book:
         return out
 
     def _moved(self, items):
-        """옮길 장의 설명 항목 — 이동 항목에 도착 화면의 ID 를 붙인다. Figma 에서 그 ID 에 그 화면으로 가는 링크를 건다."""
+        """옮길 장의 설명 항목 — 이동 항목에 도착 화면의 ID 를 붙인다. Figma 에서 그 ID 에 그 화면으로 가는 링크를 건다.
+        이동 ID(MV-17)는 문서를 맞춰 보는 번호라 읽는 사람에게 뜻이 없다. 이동 항목에서는 빼고, 다른 항목에서는 도착 화면의 ID 로
+        바꾼다 (요청자 2026-12-20)."""
         if not self.export:
             return items
         out = []
         for k, v in items:
             if k == "이동":
                 to = [x for mv in MV_RX.findall(v) for x in self.moves.get(mv, []) if x not in v]
-                if to:
-                    v = "%s → %s" % (v.rstrip(". "), ", ".join(dict.fromkeys(to)))
+                ids = ", ".join(dict.fromkeys(to))
+                bare = re.sub(r"\s{2,}", " ", MV_RX.sub("", v)).strip(" ,").rstrip(". ")
+                v = ("%s → %s" % (bare, ids) if bare and ids else bare or ids) or v
+            else:
+                v = MV_RX.sub(lambda m: ", ".join(self.moves.get(m.group(0), [])) or m.group(0), v)
             out.append((k, v))
         return out
 
